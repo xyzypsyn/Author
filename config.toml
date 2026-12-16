@@ -1,0 +1,15 @@
+[site]
+title = "The Journal"
+language = "en"
+timezone = "UTC"
+
+[paths]
+posts = "content/posts"
+images = "content/media/images"
+audio = "content/media/audio"
+templates = "templates"
+static = "static"
+output = "build"
+
+[build]
+clean_output = true

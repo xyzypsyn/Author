@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="{{ site.language }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ site.title }}</title>
+    <link rel="stylesheet" href="./z.css">
+  </head>
+  <body>
+    <main class="post-list">
+      {% for post in posts %}
+      <article
+        class="post"
+        id="{{ post.date.isoformat() }}-{{ post.slug }}"
+      >
+        <details class="post-entry"{% if loop.first %} open{% endif %}>
+          <summary>
+            <time datetime="{{ post.date.isoformat() }}">
+              {{ post.date.strftime("%-d %B %Y") }}
+            </time>
+            <span class="post-title">{{ post.title }}</span>
+          </summary>
+          <div class="post-body">
+            {% if post.summary %}
+            <p class="post-summary">{{ post.summary }}</p>
+            {% endif %}
+            <section class="short-form">
+              {{ post.short_form | safe }}
+            </section>
+            <section class="long-form">
+              {{ post.long_form | safe }}
+            </section>
+            {% if post.images %}
+            <section class="img-row" aria-label="Images">
+              {% for image in post.images %}
+              <figure class="img-row-item">
+                <img
+                  src="./media/images/{{ image.filename }}"
+                  alt="{{ image.alt }}"
+                  loading="lazy"
+                >
+              </figure>
+              {% endfor %}
+            </section>
+            {% endif %}
+          </div>
+        </details>
+      </article>
+      {% endfor %}
+    </main>
+  </body>
+</html>

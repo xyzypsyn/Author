@@ -1,0 +1,20 @@
+---
+title: "A local-first example"
+date: 2026-12-16
+slug: local-first-example
+status: published
+summary: "The first post used to verify text parsing and HTML rendering."
+---
+
+## Short form
+
+This is the short form.
+
+## Long form
+
+This is the longer form. It can contain **strong text**, _emphasis_,
+and [ordinary links](https://example.com).
+
+## Images
+
+![River at noon](river-noon.png)

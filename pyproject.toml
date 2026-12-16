@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-static-site-generator"
+version = "0.1.0"
+description = "A local-first Python static site generator"
+requires-python = ">=3.12"
+dependencies = [
+    "Jinja2>=3.1,<4",
+    "Markdown>=3.7,<4",
+    "PyYAML>=6.0,<7",
+]
+
+[project.scripts]
+static-site-generator = "generator:main"
+
+[tool.setuptools]
+py-modules = ["generator"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

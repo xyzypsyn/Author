@@ -1,0 +1,14 @@
+---
+title: "A draft example"
+date: 2026-12-15
+slug: draft-example
+status: draft
+---
+
+## Short form
+
+Draft text should not appear in the generated page.
+
+## Long form
+
+This remains a source draft until its status changes.
