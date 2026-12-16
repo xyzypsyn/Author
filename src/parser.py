@@ -1,5 +1,6 @@
 import html
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -7,7 +8,12 @@ import markdown
 from markdown.extensions import Extension
 from markdown.treeprocessors import Treeprocessor
 
-from .frontmatter import SourceError, parse_date, require_text, split_source
+from .frontmatter import (
+    SourceError,
+    parse_timestamp,
+    require_text,
+    split_source,
+)
 from .model import ImageReference, MediaReference, Post, Subitem
 
 
@@ -17,6 +23,88 @@ MEDIA_FILENAME_PATTERN = re.compile(r"^[0-9]{5}\.[a-z0-9]+$")
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 DOCUMENT_EXTENSIONS = {".html", ".pdf", ".txt"}
 SUBITEM_KINDS = {"gallery", "audio", "text", "document"}
+ALLOWED_DOCUMENT_TAGS = {
+    "p", "br", "h1", "h2", "h3", "h4", "h5", "h6",
+    "strong", "b", "em", "i", "u", "blockquote", "code", "pre",
+    "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody",
+    "tr", "th", "td", "div", "section", "article", "header", "footer",
+    "main", "nav", "aside", "span", "a", "figure", "figcaption",
+}
+BLOCKED_DOCUMENT_TAGS = {"script", "style", "head", "iframe", "object", "embed"}
+
+
+class SafeDocumentHTMLParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.blocked_depth = 0
+        self.open_anchor_tags: list[bool] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        if tag in BLOCKED_DOCUMENT_TAGS:
+            self.blocked_depth += 1
+            return
+        if self.blocked_depth:
+            return
+        if tag not in ALLOWED_DOCUMENT_TAGS:
+            return
+
+        if tag == "a":
+            href = dict(attrs).get("href", "")
+            if isinstance(href, str):
+                href = href.strip()
+                scheme = urlsplit(href).scheme.lower()
+                if (
+                    scheme in {"", "http", "https", "mailto", "tel"}
+                    and not href.startswith(("//", "\\"))
+                    and not any(ord(char) < 32 for char in href)
+                ):
+                    self.parts.append(f'<a href="{html.escape(href, quote=True)}">')
+                    self.open_anchor_tags.append(True)
+                    return
+            self.parts.append("<span>")
+            self.open_anchor_tags.append(False)
+            return
+
+        if tag == "br":
+            self.parts.append("<br>")
+        else:
+            self.parts.append(f"<{tag}>")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if not self.blocked_depth and tag.lower() in ALLOWED_DOCUMENT_TAGS:
+            self.parts.append("<br>" if tag.lower() == "br" else f"<{tag.lower()}>")
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag in BLOCKED_DOCUMENT_TAGS:
+            if self.blocked_depth:
+                self.blocked_depth -= 1
+            return
+        if self.blocked_depth:
+            return
+        if tag == "a":
+            safe_anchor = self.open_anchor_tags.pop() if self.open_anchor_tags else False
+            self.parts.append("</a>" if safe_anchor else "</span>")
+        elif tag in ALLOWED_DOCUMENT_TAGS:
+            if tag != "br":
+                self.parts.append(f"</{tag}>")
+
+    def handle_data(self, data: str) -> None:
+        if not self.blocked_depth:
+            self.parts.append(html.escape(data))
+
+
+def render_document_html(source: Path) -> str:
+    return sanitize_document_html(source.read_text(encoding="utf-8"))
+
+
+def sanitize_document_html(source_html: str) -> str:
+    parser = SafeDocumentHTMLParser()
+    parser.feed(source_html)
+    parser.close()
+    return "".join(parser.parts)
 
 
 class SafeContentTreeprocessor(Treeprocessor):
@@ -147,7 +235,12 @@ def parse_items(value: object, source: Path) -> tuple[Subitem, ...]:
             raise SourceError(
                 f"{source}: item 'type' must be gallery, audio, text, or document"
             )
-        title = _require_item_text(item, "title", source)
+        title_value = item.get("title", "")
+        if title_value is None:
+            title_value = ""
+        if not isinstance(title_value, str):
+            raise SourceError(f"{source}: item 'title' must be a string")
+        title = title_value.strip()
 
         if kind == "gallery":
             raw_media = item.get("media")
@@ -171,10 +264,19 @@ def parse_items(value: object, source: Path) -> tuple[Subitem, ...]:
             filename = _validate_media_filename(item.get("file"), source, "audio")
             subitems.append(Subitem(kind="audio", title=title, filename=filename))
         elif kind == "text":
-            text = _require_item_text(item, "text", source)
-            subitems.append(
-                Subitem(kind="text", title=title, text_html=render_markdown(text))
-            )
+            has_text = "text" in item
+            has_html = "html" in item
+            if has_text == has_html:
+                raise SourceError(
+                    f"{source}: text items require exactly one of 'text' or 'html'"
+                )
+            if has_html:
+                content = _require_item_text(item, "html", source)
+                text_html = sanitize_document_html(content)
+            else:
+                content = _require_item_text(item, "text", source)
+                text_html = render_markdown(content)
+            subitems.append(Subitem(kind="text", title=title, text_html=text_html))
         else:
             filename = _validate_media_filename(item.get("file"), source, "document")
             subitems.append(Subitem(kind="document", title=title, filename=filename))
@@ -185,9 +287,15 @@ def parse_items(value: object, source: Path) -> tuple[Subitem, ...]:
 def parse_post(source: Path) -> Post:
     metadata, body = split_source(source.read_text(encoding="utf-8"), source)
 
-    title = require_text(metadata, "title", source)
+    title_value = metadata.get("title", "")
+    if title_value is None:
+        title_value = ""
+    if not isinstance(title_value, str):
+        raise SourceError(f"{source}: 'title' must be a string")
+    title = title_value.strip()
     slug = require_text(metadata, "slug", source)
-    post_date = parse_date(metadata.get("date"), source)
+    timestamp = parse_timestamp(metadata.get("timestamp"), metadata.get("date"), source)
+    post_date = timestamp.date()
 
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
         raise SourceError(
@@ -238,6 +346,7 @@ def parse_post(source: Path) -> Post:
     return Post(
         title=title,
         date=post_date,
+        timestamp=timestamp,
         slug=slug,
         status=status,
         summary=summary_value.strip(),

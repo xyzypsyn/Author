@@ -41,14 +41,14 @@ Long text.
             self.assertEqual(post.status, "published")
             self.assertIn("<p>Short text.</p>", post.short_form)
 
-    def test_missing_required_field_is_rejected(self) -> None:
+    def test_missing_slug_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             source = self.write_post(
                 Path(temporary),
                 "missing-title.txt",
                 """---
+title: Missing slug
 date: 2026-12-16
-slug: missing-title
 ---
 
 ## Short form
@@ -253,6 +253,47 @@ items:
 
             with self.assertRaises(SourceError):
                 parse_post(source)
+
+    def test_untitled_post_and_items_use_timestamp_and_legacy_date_defaults_to_utc(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = self.write_post(
+                Path(temporary),
+                "untitled.txt",
+                """---
+date: 2026-12-16
+timestamp: 2026-12-16T17:05:06Z
+slug: untitled
+status: published
+items:
+  - type: text
+    text: Body without a title.
+---
+""",
+            )
+
+            post = parse_post(source)
+
+            self.assertEqual(post.title, "")
+            self.assertEqual(post.timestamp.isoformat(), "2026-12-16T17:05:06+00:00")
+            self.assertEqual(post.subitems[0].title, "")
+
+            legacy = self.write_post(
+                Path(temporary),
+                "legacy.txt",
+                """---
+date: 2026-12-15
+slug: legacy
+items:
+  - type: text
+    text: Older date-only post.
+---
+""",
+            )
+            legacy_post = parse_post(legacy)
+            self.assertEqual(
+                legacy_post.timestamp.isoformat(),
+                "2026-12-15T00:00:00+00:00",
+            )
 
 
 if __name__ == "__main__":

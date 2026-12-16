@@ -9,9 +9,11 @@ subitems rendered through a shared template and stylesheet. The generated
 content does not depend on JavaScript. A local `z.js` script adds the
 prototype-inspired image lightbox as progressive enhancement.
 
-Implemented subitems are text, image gallery, MP3 audio, and document link.
-YouTube embeds, local serving, and a graphical authoring tool are future work,
-not build-time requirements.
+Implemented subitems are text, image gallery, MP3 audio, and document content.
+HTML and TXT documents are rendered inside their post subitem; PDF documents
+remain document links.
+YouTube embeds and public local serving are out of scope. A local browser-based
+authoring tool edits source records and previews the generated build.
 
 ## Repository layout
 
@@ -31,16 +33,18 @@ build/                    # generated output; deploy this directory only
 
 ## Post records
 
-Each `.txt` post has YAML front matter. The required fields are `title`,
-`date` (ISO `YYYY-MM-DD`), and a unique lowercase `slug`. `status` may be
-`published` or `draft` and defaults to `draft`; `summary` is optional.
+Each `.txt` post has YAML front matter. The required fields are a unique
+lowercase `slug` and either a `timestamp` or legacy `date` (ISO `YYYY-MM-DD`).
+New records use a UTC ISO 8601 `timestamp` with seconds; a legacy date-only
+record is interpreted as midnight UTC. The post `title` is optional. `status`
+may be `published` or `draft` and defaults to `draft`; `summary` is optional.
 
 New posts use an ordered `items` list:
 
 ```yaml
 ---
-title: "A day by the river"
-date: 2026-12-16
+title: "A day by the river" # optional
+timestamp: "2026-12-16T16:30:23Z"
 slug: river-day
 status: published
 summary: "A short preview."
@@ -65,27 +69,32 @@ items:
 
 Supported item types:
 
-- `text`: Markdown source rendered with raw HTML escaped.
+- `text`: Markdown source rendered with raw HTML escaped. Item titles are
+  optional. The authoring API can
+  also accept clipboard HTML, which is sanitized to an allowlist of semantic
+  formatting tags.
 - `gallery`: ordered list of images with per-image alt text.
 - `audio`: one `.mp3` rendered using native browser controls.
-- `document`: a `.txt`, `.pdf`, or `.html` file linked from the post. HTML files
-  are downloaded rather than embedded or injected into the journal page.
+- `document`: a `.txt`, `.pdf`, or `.html` file. TXT is Markdown-rendered as
+  subitem content, HTML is rendered as sanitized subitem content, and PDF is
+  linked from the post.
 
-Items require a title. The parser rejects unsupported types, malformed media
-IDs, and invalid item data. Item order is preserved in the generated page.
+The parser rejects unsupported types, malformed media IDs, and invalid item
+data. Item order is preserved in the generated page. Gallery alt text remains
+available to assistive technology but is not rendered as a visible caption.
 
 For compatibility, the parser still accepts the original body format with
 `## Short form`, `## Long form`, and optional `## Images`; it converts those
-sections to the same subitem model. New authoring and the future GUI should use
-`items`.
+sections to the same subitem model. New authoring should use `items`.
 
 ## Media registry
 
 Every media file lives directly in `content/media/vv/` and is named with a
 five-digit ID and extension: `00001.jpg`, `00002.mp3`, etc. IDs are permanent:
 never rename an assigned file or reuse its number. The extension determines
-the media subtype; allowed image types are JPG/JPEG, PNG, WebP, and GIF; audio
-is MP3; documents are TXT, PDF, or HTML.
+the media subtype; web-ready image types are JPG/JPEG, PNG, WebP, and GIF.
+BMP, TIFF, HEIC/HEIF, and AVIF uploads are converted to WebP by the authoring
+tool. Audio is MP3; documents are TXT, PDF, or HTML.
 
 `content/media/manifest.json` has an `assets` array. Each entry contains:
 
@@ -98,12 +107,17 @@ is MP3; documents are TXT, PDF, or HTML.
 }
 ```
 
-The manifest is the registry for the future GUI. The GUI should allocate the
-next unused numeric ID, copy the imported asset into `vv/`, and add a matching
-manifest record. The generator verifies uniqueness, file existence, item type,
-and owning-post slug. IDs are restricted to `00001` through `20000`. It copies
-only media referenced by published posts, so unreferenced source files do not
-consume deployed file slots.
+The manifest is the registry for the authoring API and local app. It also
+stores `last_allocated_id`, a high-water mark that prevents reuse after assets
+are removed. The authoring API imports files into `vv/`, writes matching
+manifest records, and creates the post record with rollback if a write fails.
+It accepts Markdown or sanitized clipboard HTML for text, and multiple file
+paths for gallery entries. The generator verifies uniqueness, file existence,
+item type, and owning-post slug. IDs are restricted to `00001` through `20000`.
+It copies only media referenced by published posts, so unreferenced source
+files do not consume deployed file slots.
+Every file directly under `content/media/vv/` must have a manifest entry, and
+every manifest entry must point to an existing file.
 
 ## Build contract
 
@@ -113,7 +127,7 @@ consume deployed file slots.
 2. validates every post, including drafts, and referenced media before
    replacing output;
 3. rejects duplicate slugs and invalid or missing media references;
-4. sorts published posts by descending date, then slug;
+4. sorts published posts by descending timestamp, then slug;
 5. renders the newest published entry open and older entries closed;
 6. copies referenced media to `build/vv/` and local CSS/JavaScript to `build/`; and
 7. writes a reproducible `build/index.html`.
@@ -121,7 +135,9 @@ consume deployed file slots.
 The same input files must produce the same output. Build errors must identify
 the source post or asset and must not publish a partially rendered site.
 The build counts all generated files and rejects output above `build.max_files`
-in `config.toml` (20,000 by default).
+in `config.toml` (20,000 by default). No individual deployed file may exceed
+24,000,000 bytes (24 MB); the build rejects oversized generated assets before
+replacing the existing output.
 `python generator.py clean` removes generated output.
 
 ## Generated HTML and visual structure
@@ -132,7 +148,7 @@ Every post uses the same structure:
 <article class="post" id="2026-12-16-river-day">
   <details class="post-entry">
     <summary>
-      <time datetime="2026-12-16">12-16-26</time>
+      <time datetime="2026-12-16T16:30:23+00:00">12-16-26 16:30:23 UTC</time>
       <span class="post-title">A day by the river</span>
     </summary>
     <div class="post-body">
@@ -143,8 +159,10 @@ Every post uses the same structure:
 </article>
 ```
 
-The display date uses `MM-DD-YY`; machine dates and anchors use the full ISO
-date. Every subitem has the same section/title wrapper, with type-specific
+The disclosure displays `MM-DD-YY HH:MM:SS UTC`; machine timestamps and anchors
+use ISO dates. Post and subitem titles are optional. A gallery can have one
+group title, while per-image alt text is not displayed as a caption. Every
+subitem uses a shared wrapper with type-specific
 content inside. Image galleries use compact thumbnails and an accessible
 lightbox with previous/next navigation, Escape/backdrop close, and focus
 restoration. `z.css` provides responsive layout, visible keyboard focus,
@@ -154,16 +172,18 @@ must remain functional without JavaScript. Optional `site.email` and
 `site.phone` configuration values add contact links to the header; omit them
 to keep contact details private.
 
-## GUI direction
+## Authoring app
 
-The GUI should be an authoring layer over the post records and media registry,
-not a second HTML generator. It should:
+The local browser app is an authoring layer over the post records and media
+registry, not a second HTML generator. It:
 
-- create and edit post metadata and ordered typed subitems;
-- import media into `content/media/vv/` and allocate IDs without reuse;
-- update the media manifest with every imported asset;
-- preview the same generated item structure and styles; and
-- invoke the existing validation/build path before publication.
+- creates post metadata and ordered typed subitems;
+- imports supported media and allocates IDs without reuse;
+- provides keyboard-accessible controls and sanitized rich-text paste;
+- converts BMP, TIFF, HEIC/HEIF, and AVIF images to WebP; and
+- invokes the existing validation/build path and previews `build/`.
+
+Run it with `python generator.py author`; it binds to loopback only.
 
 Posts remain grouped by date in the index. Separate generated long-form pages
 can be considered later if actual content volume requires them; use stable
@@ -173,7 +193,8 @@ stylesheets, and other static files.
 
 ## Testing
 
-The standard-library `unittest` suite verifies parsing and validation,
-HTML escaping, media manifest checks, ordered item rendering, media copying,
-newest-post disclosure state, and reproducible builds. The project requires
-Python 3.12+, Jinja2, Markdown, and PyYAML.
+The `unittest` suite verifies parsing and validation, HTML escaping, media
+manifest checks, ordered item rendering, media copying, newest-post disclosure
+state, reproducible builds, image normalization, and the local authoring route.
+The project requires Python 3.12+, Flask, Jinja2, Markdown, Pillow,
+pillow-heif, and PyYAML.

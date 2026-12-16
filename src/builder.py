@@ -1,12 +1,18 @@
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from .frontmatter import SourceError
+from .limits import MAX_DEPLOYED_FILE_BYTES
 from .media import load_manifest
-from .parser import MEDIA_FILENAME_PATTERN, parse_post
-
+from .parser import (
+    MEDIA_FILENAME_PATTERN,
+    parse_post,
+    render_document_html,
+    render_markdown,
+)
 
 def build(project_root: Path) -> tuple[int, int]:
     config = __import__("src.config", fromlist=["load_config"]).load_config(project_root)
@@ -26,8 +32,16 @@ def build(project_root: Path) -> tuple[int, int]:
     parsed_posts = [post for post in all_posts if post.status == "published"]
     drafts = len(all_posts) - len(parsed_posts)
 
-    parsed_posts.sort(key=lambda post: (post.date, post.slug), reverse=True)
+    parsed_posts.sort(key=lambda post: (post.timestamp, post.slug), reverse=True)
     media_manifest = load_manifest(manifest_path)
+
+    for path in media_dir.iterdir():
+        if not path.is_file():
+            raise SourceError(f"{path}: media assets must be files directly in this directory")
+        if not MEDIA_FILENAME_PATTERN.fullmatch(path.name):
+            raise SourceError(f"{path}: media filenames must use the format 00001.ext")
+        if path.name not in media_manifest:
+            raise SourceError(f"{path}: media file is missing from {manifest_path}")
 
     for filename in media_manifest:
         if not (media_dir / filename).is_file():
@@ -84,7 +98,13 @@ def build(project_root: Path) -> tuple[int, int]:
                 [image.filename for image in subitem.media]
                 if subitem.kind == "gallery"
                 else [subitem.filename]
-                if subitem.kind in {"audio", "document"}
+                if (
+                    subitem.kind == "audio"
+                    or (
+                        subitem.kind == "document"
+                        and subitem.filename.lower().endswith(".pdf")
+                    )
+                )
                 else []
             )
         }
@@ -94,6 +114,20 @@ def build(project_root: Path) -> tuple[int, int]:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source_file, destination)
 
+        enriched_posts = []
+        for post in parsed_posts:
+            enriched_subitems = []
+            for subitem in post.subitems:
+                if subitem.kind == "document" and subitem.filename.lower().endswith(".html"):
+                    document_html = render_document_html(references[subitem.filename])
+                    enriched_subitems.append(replace(subitem, text_html=document_html))
+                elif subitem.kind == "document" and subitem.filename.lower().endswith(".txt"):
+                    text = references[subitem.filename].read_text(encoding="utf-8")
+                    enriched_subitems.append(replace(subitem, text_html=render_markdown(text)))
+                else:
+                    enriched_subitems.append(subitem)
+            enriched_posts.append(replace(post, subitems=tuple(enriched_subitems)))
+
         environment = Environment(
             loader=FileSystemLoader(templates_dir),
             autoescape=select_autoescape(("html", "xml")),
@@ -101,7 +135,7 @@ def build(project_root: Path) -> tuple[int, int]:
         template = environment.get_template("index.html.jinja")
         rendered = template.render(
             site=config["site"],
-            posts=parsed_posts,
+            posts=enriched_posts,
         )
         (temporary_dir / "index.html").write_text(rendered, encoding="utf-8")
 
@@ -113,6 +147,12 @@ def build(project_root: Path) -> tuple[int, int]:
         build_config = config.get("build", {})
         if not isinstance(build_config, dict):
             raise SourceError("config.toml: 'build' must be a table")
+        for path in temporary_dir.rglob("*"):
+            if path.is_file() and path.stat().st_size > MAX_DEPLOYED_FILE_BYTES:
+                raise SourceError(
+                    f"{path.relative_to(temporary_dir)} is {path.stat().st_size} bytes; "
+                    f"deployed files must not exceed {MAX_DEPLOYED_FILE_BYTES} bytes"
+                )
         max_files = build_config.get("max_files", 20_000)
         if not isinstance(max_files, int) or isinstance(max_files, bool) or max_files < 1:
             raise SourceError("config.toml: build.max_files must be a positive integer")

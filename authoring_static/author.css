@@ -1,0 +1,164 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  --page-width: 52rem;
+  --rule: color-mix(in srgb, CanvasText 24%, transparent);
+  --muted: color-mix(in srgb, CanvasText 70%, Canvas);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  width: min(94%, var(--page-width));
+  margin: 0 auto;
+  padding: 1rem 0 3rem;
+}
+
+h1,
+h2 {
+  line-height: 1.2;
+}
+
+fieldset,
+.item-card {
+  min-width: 0;
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+}
+
+legend,
+label {
+  font-weight: 650;
+}
+
+label {
+  display: block;
+  margin-top: 0.9rem;
+}
+
+label span,
+.hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+input,
+select,
+textarea,
+button {
+  max-width: 100%;
+  font: inherit;
+}
+
+input:not([type="file"]),
+select,
+textarea,
+.rich-editor {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.55rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.25rem;
+  background: Canvas;
+  color: CanvasText;
+}
+
+input[type="file"] {
+  display: block;
+  max-width: 100%;
+  margin-top: 0.4rem;
+}
+
+button,
+a {
+  text-underline-offset: 0.15em;
+}
+
+button {
+  min-height: 2.6rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.25rem;
+  background: ButtonFace;
+  color: ButtonText;
+  cursor: pointer;
+}
+
+button:hover {
+  filter: brightness(1.12);
+}
+
+:focus-visible {
+  outline: 3px solid Highlight;
+  outline-offset: 3px;
+}
+
+.add-controls,
+.item-actions,
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+
+.item-card {
+  background: color-mix(in srgb, Canvas 94%, CanvasText);
+}
+
+.rich-editor {
+  min-height: 8rem;
+  overflow-wrap: anywhere;
+}
+
+.rich-editor:empty::before {
+  color: var(--muted);
+  content: "Type or paste text here.";
+}
+
+.selected-files {
+  padding-left: 1.2rem;
+}
+
+.selected-files li {
+  margin: 0.6rem 0;
+}
+
+.selected-files label {
+  font-weight: 400;
+}
+
+.primary {
+  margin-top: 1rem;
+  border: 2px solid ButtonText;
+  font-weight: 700;
+}
+
+#status-message {
+  min-height: 1.5em;
+  font-weight: 650;
+}
+
+#preview-frame {
+  width: 100%;
+  min-height: 42rem;
+  margin-top: 1rem;
+  border: 1px solid var(--rule);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}

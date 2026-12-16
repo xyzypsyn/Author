@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Author {{ site_title }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='author.css') }}">
+    <script src="{{ url_for('static', filename='author.js') }}" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Author {{ site_title }}</h1>
+      <p>Posts are saved locally. This tool only listens on this computer.</p>
+    </header>
+    <main>
+      <form id="post-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <fieldset>
+          <legend>Post details</legend>
+          <label for="post-title">Post title <span>(optional)</span></label>
+          <input id="post-title" name="title" autocomplete="off">
+
+          <label for="post-slug">Post slug <span>(required, lowercase letters, digits, hyphens)</span></label>
+          <input id="post-slug" name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" autocomplete="off">
+
+          <label for="post-time">Date and time <span>(your local time, stored and displayed as UTC)</span></label>
+          <input id="post-time" name="datetime" type="datetime-local" step="1" required>
+          <p id="utc-time" aria-live="polite"></p>
+
+          <label for="post-status">Status</label>
+          <select id="post-status" name="status">
+            <option value="draft" selected>Draft</option>
+            <option value="published">Published</option>
+          </select>
+
+          <label for="post-summary">Summary <span>(optional)</span></label>
+          <textarea id="post-summary" name="summary" rows="2"></textarea>
+        </fieldset>
+
+        <section aria-labelledby="items-heading">
+          <h2 id="items-heading">Post content</h2>
+          <p>Add content items in the order you want them to appear. Titles are optional.</p>
+          <div class="add-controls" aria-label="Add content item">
+            <button type="button" data-add="text">Add text</button>
+            <button type="button" data-add="gallery">Add image gallery</button>
+            <button type="button" data-add="audio">Add audio</button>
+            <button type="button" data-add="document">Add document</button>
+          </div>
+          <ol id="items" aria-label="Ordered post content"></ol>
+        </section>
+
+        <button id="save-button" class="primary" type="submit">Save post and build preview</button>
+        <p id="status-message" role="status" aria-live="polite"></p>
+      </form>
+
+      <section id="preview-section" aria-labelledby="preview-heading" hidden>
+        <h2 id="preview-heading">Generated site preview</h2>
+        <p id="preview-message"></p>
+        <a id="open-preview" href="/preview/" target="_blank" rel="noopener">Open preview in a new tab</a>
+        <iframe id="preview-frame" title="Generated site preview" src="/preview/"></iframe>
+      </section>
+    </main>
+  </body>
+</html>

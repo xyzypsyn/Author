@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,7 @@ class Subitem:
 class Post:
     title: str
     date: date
+    timestamp: datetime
     slug: str
     status: str
     summary: str

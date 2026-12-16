@@ -19,6 +19,16 @@ def load_manifest(path: Path) -> dict[str, dict[str, str]]:
 
     if not isinstance(manifest, dict) or not isinstance(manifest.get("assets"), list):
         raise SourceError(f"{path}: manifest must contain an 'assets' list")
+    has_last_allocated_id = "last_allocated_id" in manifest
+    last_allocated_id = manifest.get("last_allocated_id")
+    if has_last_allocated_id and (
+        not isinstance(last_allocated_id, int)
+        or isinstance(last_allocated_id, bool)
+        or not 0 <= last_allocated_id <= 20_000
+    ):
+        raise SourceError(
+            f"{path}: 'last_allocated_id' must be an integer from 0 to 20000"
+        )
 
     assets: dict[str, dict[str, str]] = {}
     ids: set[str] = set()
@@ -28,7 +38,7 @@ def load_manifest(path: Path) -> dict[str, dict[str, str]]:
 
         filename = asset.get("file")
         kind = asset.get("type")
-        title = asset.get("title")
+        title = asset.get("title", "")
         post = asset.get("post")
         if not isinstance(filename, str) or not MEDIA_FILENAME_PATTERN.fullmatch(filename):
             raise SourceError(f"{path}: asset filenames must use the format 00001.ext")
@@ -37,13 +47,17 @@ def load_manifest(path: Path) -> dict[str, dict[str, str]]:
         asset_id = filename.split(".", 1)[0]
         if not 1 <= int(asset_id) <= 20_000:
             raise SourceError(f"{path}: media IDs must be between 00001 and 20000")
+        if has_last_allocated_id and int(asset_id) > last_allocated_id:
+            raise SourceError(
+                f"{path}: 'last_allocated_id' must be at least {asset_id}"
+            )
         if asset_id in ids:
             raise SourceError(f"{path}: asset number '{asset_id}' is assigned more than once")
         ids.add(asset_id)
         if not isinstance(kind, str) or kind not in MANIFEST_KINDS:
             raise SourceError(f"{path}: '{filename}' has an invalid asset type")
-        if not isinstance(title, str) or not title.strip():
-            raise SourceError(f"{path}: '{filename}' requires a title")
+        if not isinstance(title, str):
+            raise SourceError(f"{path}: '{filename}' title must be a string")
         if not isinstance(post, str) or not SLUG_PATTERN.fullmatch(post):
             raise SourceError(f"{path}: '{filename}' requires a valid post slug")
 
@@ -57,7 +71,7 @@ def load_manifest(path: Path) -> dict[str, dict[str, str]]:
 
         assets[filename] = {
             "type": kind,
-            "title": title.strip(),
+            "title": title.strip() or filename,
             "post": post,
         }
 

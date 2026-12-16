@@ -35,13 +35,12 @@ output = "build"
                 encoding="utf-8",
             )
             post = """---
-title: A complete entry
 date: 2026-12-16
+timestamp: 2026-12-16T16:30:23Z
 slug: complete-entry
 status: published
 items:
   - type: text
-    title: Note
     text: |
       Text content.
   - type: gallery
@@ -55,6 +54,9 @@ items:
   - type: document
     title: Long form
     file: 00003.html
+  - type: document
+    title: Plain text form
+    file: 00004.txt
 ---
 """
             (root / "content/posts/2026-12-16-entry.txt").write_text(
@@ -88,8 +90,17 @@ Draft details.
 """,
                 encoding="utf-8",
             )
-            for filename in ("00001.png", "00002.mp3", "00003.html"):
+            for filename in ("00001.png", "00002.mp3"):
                 (root / "content/media/vv" / filename).write_bytes(b"fixture")
+            (root / "content/media/vv/00003.html").write_text(
+                "<h3>Embedded document</h3><p>Rendered content.</p>"
+                "<script>bad()</script>",
+                encoding="utf-8",
+            )
+            (root / "content/media/vv/00004.txt").write_text(
+                "**Plain text body**",
+                encoding="utf-8",
+            )
             (root / "content/media/manifest.json").write_text(
                 json.dumps(
                     {
@@ -110,6 +121,12 @@ Draft details.
                                 "file": "00003.html",
                                 "type": "document",
                                 "title": "Long form",
+                                "post": "complete-entry",
+                            },
+                            {
+                                "file": "00004.txt",
+                                "type": "document",
+                                "title": "Plain text form",
                                 "post": "complete-entry",
                             },
                         ]
@@ -133,14 +150,25 @@ Draft details.
                 output.index('class="subitem subitem--document"'),
             ]
             self.assertEqual(item_positions, sorted(item_positions))
-            self.assertIn(">12-16-26</time>", output)
+            self.assertIn(
+                '>12-16-26 16:30:23 UTC</time>',
+                output,
+            )
+            self.assertNotIn('<span class="post-title">A complete entry</span>', output)
+            self.assertNotIn(">Note</h2>", output)
             self.assertIn('class="img-trigger"', output)
             self.assertIn('aria-haspopup="dialog"', output)
+            self.assertNotIn("<figcaption>", output)
             self.assertIn('<dialog class="lightbox" id="lightbox"', output)
-            self.assertIn('href="./vv/00003.html" download', output)
+            self.assertNotIn('href="./vv/00003.html" download', output)
+            self.assertIn("<h3>Embedded document</h3>", output)
+            self.assertIn("Rendered content.", output)
+            self.assertNotIn("bad()", output)
+            self.assertIn("<strong>Plain text body</strong>", output)
+            self.assertFalse((root / "build/vv/00003.html").exists())
+            self.assertFalse((root / "build/vv/00004.txt").exists())
             self.assertTrue((root / "build/vv/00001.png").is_file())
             self.assertTrue((root / "build/vv/00002.mp3").is_file())
-            self.assertTrue((root / "build/vv/00003.html").is_file())
             self.assertTrue((root / "build/z.js").is_file())
 
             first_build = {
@@ -156,12 +184,33 @@ Draft details.
             }
             self.assertEqual(first_build, second_build)
 
+            unregistered_media = root / "content/media/vv/00005.gif"
+            unregistered_media.write_bytes(b"unregistered")
+            with self.assertRaisesRegex(SourceError, "media file is missing from"):
+                build(root)
+            self.assertEqual(
+                (root / "build/index.html").read_bytes(),
+                first_build[Path("index.html")],
+            )
+            unregistered_media.unlink()
+
             config_path = root / "config.toml"
             config_path.write_text(
                 config_path.read_text(encoding="utf-8") + "\n[build]\nmax_files = 4\n",
                 encoding="utf-8",
             )
             with self.assertRaises(SourceError):
+                build(root)
+            self.assertEqual(
+                (root / "build/index.html").read_bytes(),
+                first_build[Path("index.html")],
+            )
+            self.assertFalse((root / "build.tmp").exists())
+
+            oversized_media = root / "content/media/vv/00001.png"
+            with oversized_media.open("wb") as handle:
+                handle.truncate(24_000_001)
+            with self.assertRaisesRegex(SourceError, "must not exceed 24000000 bytes"):
                 build(root)
             self.assertEqual(
                 (root / "build/index.html").read_bytes(),
