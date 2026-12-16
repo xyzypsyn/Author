@@ -1,28 +1,98 @@
 # Static Site Generator
 
-This project is under construction. Its specification is in
-[`SPECIFICATION.md`](SPECIFICATION.md).
+A local-first Python tool for turning dated post records and local media into a
+consistent static journal. The build creates one `index.html` with a native
+`<details>` entry per post. Each entry contains an ordered list of uniform
+subitems, rendered from structured source rather than hand-maintained HTML.
 
-Phase 1 builds one static `index.html` from `.txt` posts with YAML front matter.
-
-## Create the environment
+## Set up, build, and test
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install -e .
-```
-
-## Build
-
-```bash
 .venv/bin/python generator.py build
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
-The generated site is in `build/`.
+Generated files go to `build/`; only this directory should be deployed. The
+newest published post is initially open. The page has a compact journal
+header, consistent date disclosures, grouped image galleries with a keyboard
+operable lightbox, and native audio controls. Posts remain readable without
+JavaScript.
 
-## Test
+## Post format
+
+Posts are UTF-8 `.txt` files under `content/posts/` with YAML front matter.
+New posts use an ordered `items` list:
+
+```yaml
+---
+title: "A day by the river"
+date: 2026-12-16
+slug: river-day
+status: published
+summary: "A short preview."
+items:
+  - type: text
+    title: "A note"
+    text: |
+      Text supports **Markdown** and ordinary links.
+  - type: gallery
+    title: "River photographs"
+    media:
+      - file: "00001.jpg"
+        alt: "The river at noon"
+  - type: audio
+    title: "Field recording"
+    file: "00002.mp3"
+  - type: document
+    title: "Long-form document"
+    file: "00003.pdf"
+---
+```
+
+Supported item types are `text`, `gallery`, `audio`, and `document`. Documents
+may be `.txt`, `.pdf`, or `.html`. HTML documents are linked as downloads rather
+than injected into the page; PDF and text documents open as regular links.
+Text is Markdown-rendered with raw HTML escaped.
+
+Older posts using `## Short form`, `## Long form`, and an optional `## Images`
+section remain supported. New content should use `items` so the generated
+subitem structure is consistent.
+
+## Media IDs and manifest
+
+Put media in `content/media/vv/`, named with a five-digit ID and extension:
+`00001.jpg`, `00002.mp3`, and so on. The ID is permanent: do not rename or
+reuse it when a post changes. Add every asset to `content/media/manifest.json`
+with its type, descriptive title, and owning post slug. The manifest is the
+asset registry a future GUI should update when importing files; allocation
+should use the next unused numeric ID. Builds verify registered assets,
+references, type, and post ownership, then copy only published, referenced
+assets to `build/vv/`.
+
+The site must stay below the hosting account's file limit. Keep the manifest
+and generated output lean; each published asset and any generated page counts
+toward that limit. The build rejects output over the configurable
+`build.max_files` limit (20,000 by default); leave headroom for platform
+requirements when setting a lower operational target.
+
+## Authoring and GUI direction
+
+The structured post record and media manifest are the source of truth. A GUI
+should edit these records, allocate IDs without reuse, preview the same
+generated subitem components, and call the build rather than writing its own
+HTML. Human-readable dates are displayed as `MM-DD-YY`; post IDs and
+filenames retain full ISO dates to avoid ambiguity.
+
+The site title is configured in `[site]` in `config.toml`. Optional `email` and
+`phone` values add mail and call links to the header; leave them unset if the
+site should not publish contact details.
+
+## Commands
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -v
+python generator.py build
+python generator.py clean
 ```

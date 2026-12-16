@@ -1,10 +1,11 @@
 import shutil
-from datetime import datetime
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from .parser import parse_post
+from .frontmatter import SourceError
+from .media import load_manifest
+from .parser import MEDIA_FILENAME_PATTERN, parse_post
 
 
 def build(project_root: Path) -> tuple[int, int]:
@@ -13,19 +14,24 @@ def build(project_root: Path) -> tuple[int, int]:
     templates_dir = project_root / config["paths"]["templates"]
     static_dir = project_root / config["paths"]["static"]
     output_dir = project_root / config["paths"]["output"]
-    images_dir = project_root / config["paths"]["images"]
+    media_dir = project_root / config["paths"]["media"]
+    legacy_images_dir = project_root / config["paths"].get("images", "content/media/images")
+    manifest_path = project_root / config["paths"]["media_manifest"]
 
-    parsed_posts = []
-    drafts = 0
+    all_posts = [parse_post(source) for source in sorted(posts_dir.glob("*.txt"))]
+    slugs = [post.slug for post in all_posts]
+    if len(slugs) != len(set(slugs)):
+        raise SourceError(f"{posts_dir}: duplicate post slugs are not allowed")
 
-    for source in sorted(posts_dir.glob("*.txt")):
-        post = parse_post(source)
-        if post.status == "draft":
-            drafts += 1
-        else:
-            parsed_posts.append(post)
+    parsed_posts = [post for post in all_posts if post.status == "published"]
+    drafts = len(all_posts) - len(parsed_posts)
 
     parsed_posts.sort(key=lambda post: (post.date, post.slug), reverse=True)
+    media_manifest = load_manifest(manifest_path)
+
+    for filename in media_manifest:
+        if not (media_dir / filename).is_file():
+            raise FileNotFoundError(f"{media_dir / filename} listed in {manifest_path}")
 
     temporary_dir = output_dir.with_name(output_dir.name + ".tmp")
     if temporary_dir.exists():
@@ -33,20 +39,60 @@ def build(project_root: Path) -> tuple[int, int]:
     temporary_dir.mkdir(parents=True)
 
     try:
-        for post in parsed_posts:
-            for image in post.images:
-                source_image = images_dir / image.filename
-                if not source_image.is_file():
-                    raise FileNotFoundError(
-                        f"{source_image} referenced by post '{post.slug}'"
-                    )
+        references: dict[str, Path] = {}
+        for post in all_posts:
+            for subitem in post.subitems:
+                if subitem.kind == "gallery":
+                    names = [(image.filename, "image") for image in subitem.media]
+                elif subitem.kind == "audio":
+                    names = [(subitem.filename, "audio")]
+                elif subitem.kind == "document":
+                    names = [(subitem.filename, "document")]
+                else:
+                    names = []
 
-        for post in parsed_posts:
-            for image in post.images:
-                source_image = images_dir / image.filename
-                destination = temporary_dir / "media" / "images" / image.filename
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source_image, destination)
+                for filename, kind in names:
+                    if MEDIA_FILENAME_PATTERN.fullmatch(filename):
+                        registered = media_manifest.get(filename)
+                        if registered is None:
+                            raise SourceError(
+                                f"{post.slug}: '{filename}' is missing from {manifest_path}"
+                            )
+                        if registered["type"] != kind or registered["post"] != post.slug:
+                            raise SourceError(
+                                f"{post.slug}: '{filename}' does not match its media manifest entry"
+                            )
+                        source_file = media_dir / filename
+                    elif subitem.kind == "gallery":
+                        source_file = legacy_images_dir / filename
+                    else:
+                        raise SourceError(
+                            f"{post.slug}: media filenames must use the format 00001.ext"
+                        )
+
+                    if not source_file.is_file():
+                        raise FileNotFoundError(
+                            f"{source_file} referenced by post '{post.slug}'"
+                        )
+                    references[filename] = source_file
+
+        published_names = {
+            filename
+            for post in parsed_posts
+            for subitem in post.subitems
+            for filename in (
+                [image.filename for image in subitem.media]
+                if subitem.kind == "gallery"
+                else [subitem.filename]
+                if subitem.kind in {"audio", "document"}
+                else []
+            )
+        }
+        for filename in sorted(published_names):
+            source_file = references[filename]
+            destination = temporary_dir / "vv" / filename
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source_file, destination)
 
         environment = Environment(
             loader=FileSystemLoader(templates_dir),
@@ -56,7 +102,6 @@ def build(project_root: Path) -> tuple[int, int]:
         rendered = template.render(
             site=config["site"],
             posts=parsed_posts,
-            build_year=datetime.now().year,
         )
         (temporary_dir / "index.html").write_text(rendered, encoding="utf-8")
 
@@ -65,9 +110,31 @@ def build(project_root: Path) -> tuple[int, int]:
                 if source.is_file():
                     shutil.copy2(source, temporary_dir / source.name)
 
+        build_config = config.get("build", {})
+        if not isinstance(build_config, dict):
+            raise SourceError("config.toml: 'build' must be a table")
+        max_files = build_config.get("max_files", 20_000)
+        if not isinstance(max_files, int) or isinstance(max_files, bool) or max_files < 1:
+            raise SourceError("config.toml: build.max_files must be a positive integer")
+        generated_files = sum(path.is_file() for path in temporary_dir.rglob("*"))
+        if generated_files > max_files:
+            raise SourceError(
+                f"build output has {generated_files} files; limit is {max_files}"
+            )
+
+        backup_dir = output_dir.with_name(output_dir.name + ".old")
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir)
         if output_dir.exists():
-            shutil.rmtree(output_dir)
-        temporary_dir.rename(output_dir)
+            output_dir.rename(backup_dir)
+            try:
+                temporary_dir.rename(output_dir)
+            except Exception:
+                backup_dir.rename(output_dir)
+                raise
+            shutil.rmtree(backup_dir, ignore_errors=True)
+        else:
+            temporary_dir.rename(output_dir)
     except Exception:
         shutil.rmtree(temporary_dir, ignore_errors=True)
         raise

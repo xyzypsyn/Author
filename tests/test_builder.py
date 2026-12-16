@@ -1,0 +1,174 @@
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from src.builder import build
+from src.frontmatter import SourceError
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+class BuilderTests(unittest.TestCase):
+    def test_build_renders_uniform_items_and_copies_registered_media(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "content/posts").mkdir(parents=True)
+            (root / "content/media/vv").mkdir(parents=True)
+            shutil.copytree(PROJECT_ROOT / "templates", root / "templates")
+            shutil.copytree(PROJECT_ROOT / "static", root / "static")
+            (root / "config.toml").write_text(
+                """[site]
+title = "Test journal"
+language = "en"
+
+[paths]
+posts = "content/posts"
+media = "content/media/vv"
+media_manifest = "content/media/manifest.json"
+templates = "templates"
+static = "static"
+output = "build"
+""",
+                encoding="utf-8",
+            )
+            post = """---
+title: A complete entry
+date: 2026-12-16
+slug: complete-entry
+status: published
+items:
+  - type: text
+    title: Note
+    text: |
+      Text content.
+  - type: gallery
+    title: Gallery
+    media:
+      - file: 00001.png
+        alt: River
+  - type: audio
+    title: Recording
+    file: 00002.mp3
+  - type: document
+    title: Long form
+    file: 00003.html
+---
+"""
+            (root / "content/posts/2026-12-16-entry.txt").write_text(
+                post, encoding="utf-8"
+            )
+            (root / "content/posts/2026-12-15-entry.txt").write_text(
+                """---
+title: An earlier entry
+date: 2026-12-15
+slug: earlier-entry
+status: published
+---
+## Short form
+Short note.
+## Long form
+Long note.
+""",
+                encoding="utf-8",
+            )
+            (root / "content/posts/2026-12-14-draft.txt").write_text(
+                """---
+title: A draft
+date: 2026-12-14
+slug: unpublished-draft
+status: draft
+---
+## Short form
+Draft note.
+## Long form
+Draft details.
+""",
+                encoding="utf-8",
+            )
+            for filename in ("00001.png", "00002.mp3", "00003.html"):
+                (root / "content/media/vv" / filename).write_bytes(b"fixture")
+            (root / "content/media/manifest.json").write_text(
+                json.dumps(
+                    {
+                        "assets": [
+                            {
+                                "file": "00001.png",
+                                "type": "image",
+                                "title": "River",
+                                "post": "complete-entry",
+                            },
+                            {
+                                "file": "00002.mp3",
+                                "type": "audio",
+                                "title": "Recording",
+                                "post": "complete-entry",
+                            },
+                            {
+                                "file": "00003.html",
+                                "type": "document",
+                                "title": "Long form",
+                                "post": "complete-entry",
+                            },
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(build(root), (2, 1))
+            output = (root / "build/index.html").read_text(encoding="utf-8")
+            newest_position = output.index('id="2026-12-16-complete-entry"')
+            earlier_position = output.index('id="2026-12-15-earlier-entry"')
+            self.assertLess(newest_position, earlier_position)
+            self.assertIn('<details class="post-entry" open>', output)
+            self.assertIn('<details class="post-entry">', output[earlier_position:])
+            self.assertNotIn("unpublished-draft", output)
+            item_positions = [
+                output.index('class="subitem subitem--text"'),
+                output.index('class="subitem subitem--gallery"'),
+                output.index('class="subitem subitem--audio"'),
+                output.index('class="subitem subitem--document"'),
+            ]
+            self.assertEqual(item_positions, sorted(item_positions))
+            self.assertIn(">12-16-26</time>", output)
+            self.assertIn('class="img-trigger"', output)
+            self.assertIn('aria-haspopup="dialog"', output)
+            self.assertIn('<dialog class="lightbox" id="lightbox"', output)
+            self.assertIn('href="./vv/00003.html" download', output)
+            self.assertTrue((root / "build/vv/00001.png").is_file())
+            self.assertTrue((root / "build/vv/00002.mp3").is_file())
+            self.assertTrue((root / "build/vv/00003.html").is_file())
+            self.assertTrue((root / "build/z.js").is_file())
+
+            first_build = {
+                path.relative_to(root / "build"): path.read_bytes()
+                for path in (root / "build").rglob("*")
+                if path.is_file()
+            }
+            self.assertEqual(build(root), (2, 1))
+            second_build = {
+                path.relative_to(root / "build"): path.read_bytes()
+                for path in (root / "build").rglob("*")
+                if path.is_file()
+            }
+            self.assertEqual(first_build, second_build)
+
+            config_path = root / "config.toml"
+            config_path.write_text(
+                config_path.read_text(encoding="utf-8") + "\n[build]\nmax_files = 4\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(SourceError):
+                build(root)
+            self.assertEqual(
+                (root / "build/index.html").read_bytes(),
+                first_build[Path("index.html")],
+            )
+            self.assertFalse((root / "build.tmp").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

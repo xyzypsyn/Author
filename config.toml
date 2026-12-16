@@ -1,10 +1,12 @@
 [site]
-title = "The Journal"
+title = "F21"
 language = "en"
 timezone = "UTC"
 
 [paths]
 posts = "content/posts"
+media = "content/media/vv"
+media_manifest = "content/media/manifest.json"
 images = "content/media/images"
 audio = "content/media/audio"
 templates = "templates"
@@ -13,3 +15,4 @@ output = "build"
 
 [build]
 clean_output = true
+max_files = 20000

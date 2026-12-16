@@ -171,6 +171,89 @@ Long text.
             with self.assertRaises(SourceError):
                 parse_post(source)
 
+    def test_structured_items_preserve_order_and_escape_html(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = self.write_post(
+                Path(temporary),
+                "structured.txt",
+                """---
+title: Structured post
+date: 2026-12-16
+slug: structured-post
+status: published
+items:
+  - type: text
+    title: Written note
+    text: |
+      A note with **emphasis**.
+      <script>alert("bad")</script>
+      [unsafe](javascript:alert%281%29)
+      ![remote image](https://example.com/image.jpg)
+  - type: gallery
+    title: Images
+    media:
+      - file: 00001.png
+        alt: River
+  - type: audio
+    title: Recording
+    file: 00002.mp3
+---
+""",
+            )
+
+            post = parse_post(source)
+
+            self.assertEqual(
+                [item.kind for item in post.subitems],
+                ["text", "gallery", "audio"],
+            )
+            self.assertIn("<strong>emphasis</strong>", post.subitems[0].text_html)
+            self.assertIn("&lt;script&gt;", post.subitems[0].text_html)
+            self.assertNotIn("javascript:", post.subitems[0].text_html)
+            self.assertNotIn("<img", post.subitems[0].text_html)
+            self.assertEqual(post.subitems[1].media[0].filename, "00001.png")
+            self.assertEqual(post.subitems[2].filename, "00002.mp3")
+
+    def test_structured_media_requires_sequential_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = self.write_post(
+                Path(temporary),
+                "invalid-media.txt",
+                """---
+title: Invalid media
+date: 2026-12-16
+slug: invalid-media
+items:
+  - type: audio
+    title: Recording
+    file: recording.mp3
+---
+""",
+            )
+
+            with self.assertRaises(SourceError):
+                parse_post(source)
+
+    def test_structured_media_id_cannot_exceed_site_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = self.write_post(
+                Path(temporary),
+                "over-limit.txt",
+                """---
+title: Over-limit media
+date: 2026-12-16
+slug: over-limit
+items:
+  - type: audio
+    title: Recording
+    file: 20001.mp3
+---
+""",
+            )
+
+            with self.assertRaises(SourceError):
+                parse_post(source)
+
 
 if __name__ == "__main__":
     unittest.main()
