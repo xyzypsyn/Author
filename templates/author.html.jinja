@@ -3,14 +3,18 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Author {{ site_title }}</title>
+    <title>A-U-T-H-O-R — {{ site_title }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='author.css') }}">
     <script src="{{ url_for('static', filename='author.js') }}" defer></script>
   </head>
   <body>
     <header>
-      <h1>Author {{ site_title }}</h1>
-      <p>Posts are saved locally. This tool only listens on this computer.</p>
+      <h1>A-U-T-H-O-R</h1>
+      <p>Automated Upload Tool for HTML &amp; Organized Resources</p>
+      <p>
+        Authoring {{ site_title }}. Posts are saved locally; this tool only
+        listens on this computer.
+      </p>
     </header>
     <main>
       <form id="post-form">

@@ -91,13 +91,16 @@ toward that limit. The build rejects output over the configurable
 requirements when setting a lower operational target. No deployed file may
 exceed 24,000,000 bytes (24 MB); the build rejects an oversized output file.
 
-## Local authoring app
+## A-U-T-H-O-R local authoring app
 
 Start the browser-based authoring tool with:
 
 ```bash
 .venv/bin/python generator.py author
 ```
+
+For the full step-by-step workflow and media limits, see
+[QUICKSTART.md](QUICKSTART.md).
 
 It opens at `http://127.0.0.1:8765/` and listens only on the local computer.
 The form supports optional post/item titles, UTC timestamps, rich-text paste,
