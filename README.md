@@ -7,8 +7,11 @@ subitems, rendered from structured source rather than hand-maintained HTML.
 
 ## Set up, build, and test
 
+Python 3.12 or newer is required. Use `python3` if it points to a compatible
+version (for example, Python 3.14 on some Ubuntu systems).
+
 ```bash
-python3.12 -m venv .venv
+python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install -e .
 .venv/bin/python generator.py build
@@ -108,6 +111,8 @@ Start the browser-based Author app from the site project directory with:
 
 For the full step-by-step workflow and media limits, see
 [QUICKSTART.md](QUICKSTART.md).
+For a separate local blog project, updates, backups, and deployment notes, see
+[USER_GUIDE.md](USER_GUIDE.md).
 For planned usability and packaging work, see [ROADMAP.md](ROADMAP.md).
 
 The installed `author` command also accepts `--project-dir /path/to/project`;
