@@ -32,6 +32,20 @@
       <form id="settings-form" class="panel-card">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <fieldset>
+          <legend>Site identity</legend>
+          <label for="site-title">Site title</label>
+          <input
+            id="site-title"
+            name="site_title"
+            value="{{ settings.site_title }}"
+            maxlength="120"
+            required
+            autocomplete="off"
+          >
+          <p>Shown in the generated site's browser title and page header.</p>
+        </fieldset>
+
+        <fieldset>
           <legend>Build output</legend>
           <label for="output-directory">Output directory</label>
           <input

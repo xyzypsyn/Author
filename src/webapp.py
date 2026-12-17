@@ -319,6 +319,7 @@ def create_app(project_root: Path) -> Flask:
                 pages_enabled=request.form.get("pages_enabled") == "on",
                 project_name=request.form.get("project_name", ""),
                 branch=request.form.get("branch", ""),
+                site_title=request.form.get("site_title"),
                 dark_mode=dark_mode,
             )
         except (SourceError, OSError, ValueError) as exc:

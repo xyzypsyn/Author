@@ -90,7 +90,7 @@
       }
       setMessage(
         "success",
-        "Settings saved to this site's config.toml. Changes apply to the next build or deployment.",
+        "Settings saved to this site's config.toml. The site title appears after the next build or deployment.",
       );
     } catch (error) {
       setMessage("error", error.message || "Unable to save settings.");

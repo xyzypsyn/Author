@@ -35,10 +35,12 @@ output = "build"
                 pages_enabled=True,
                 project_name="f21p",
                 branch="main",
+                site_title="A New Journal",
             )
 
             config = tomllib.loads((root / "config.toml").read_text(encoding="utf-8"))
             self.assertEqual(config["paths"]["output"], "dist/site")
+            self.assertEqual(config["site"]["title"], "A New Journal")
             self.assertEqual(
                 config["deploy"],
                 {
@@ -48,6 +50,7 @@ output = "build"
                 },
             )
             self.assertEqual(settings["project_name"], "f21p")
+            self.assertEqual(settings["site_title"], "A New Journal")
             self.assertTrue(settings["pages_enabled"])
 
     def test_disabling_pages_removes_only_cloudflare_settings(self) -> None:

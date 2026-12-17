@@ -358,6 +358,7 @@ branch = "main"
                 data={
                     "csrf_token": csrf_token,
                     "output": "release",
+                    "site_title": "Test Journal Online",
                     "pages_enabled": "on",
                     "project_name": "test-journal",
                     "branch": "main",
@@ -365,6 +366,10 @@ branch = "main"
             )
             self.assertEqual(settings_response.status_code, 200)
             self.assertEqual(settings_response.json["settings"]["output"], "release")
+            self.assertEqual(
+                settings_response.json["settings"]["site_title"],
+                "Test Journal Online",
+            )
             refreshed_author_page = client.get("/")
             self.assertIn(b"test-journal", refreshed_author_page.data)
             self.assertIn(b"release/index.html", refreshed_author_page.data)

@@ -51,6 +51,13 @@ def project_settings(project_root: Path) -> dict[str, Any]:
     deploy = config.get("deploy", {})
     if not isinstance(site, dict):
         raise SourceError("config.toml: project requires a [site] table")
+    site_title = site.get("title", "Journal")
+    if (
+        not isinstance(site_title, str)
+        or not site_title.strip()
+        or len(site_title.strip()) > 120
+    ):
+        raise SourceError("config.toml: site.title must contain 1 to 120 characters")
     dark_mode = site.get("dark_mode", False)
     if not isinstance(dark_mode, bool):
         raise SourceError("config.toml: site.dark_mode must be a boolean")
@@ -60,6 +67,7 @@ def project_settings(project_root: Path) -> dict[str, Any]:
         deploy = {}
     return {
         "project_dir": str(project_root.resolve()),
+        "site_title": site_title,
         "output": paths.get("output", "build"),
         "pages_enabled": deploy.get("provider") == "cloudflare_pages",
         "project_name": deploy.get("project_name", ""),
@@ -88,6 +96,7 @@ def save_project_settings(
     pages_enabled: bool,
     project_name: str,
     branch: str,
+    site_title: str | None = None,
     dark_mode: bool | None = None,
 ) -> dict[str, Any]:
     root = project_root.resolve()
@@ -97,6 +106,15 @@ def save_project_settings(
     if not isinstance(output, str) or not output.strip():
         raise SourceError("Build output directory cannot be empty")
     output = output.strip()
+
+    if site_title is not None:
+        if (
+            not isinstance(site_title, str)
+            or not site_title.strip()
+            or len(site_title.strip()) > 120
+        ):
+            raise SourceError("Site title must contain 1 to 120 characters")
+        site_title = site_title.strip()
 
     original_config = load_config(root)
     candidate_config = copy.deepcopy(original_config)
@@ -130,6 +148,12 @@ def save_project_settings(
         if not isinstance(site_table, Table):
             raise SourceError("config.toml: project requires a [site] table")
         site_table["dark_mode"] = bool(dark_mode)
+
+    if site_title is not None:
+        site_table = document.get("site")
+        if not isinstance(site_table, Table):
+            raise SourceError("config.toml: project requires a [site] table")
+        site_table["title"] = site_title
 
     paths_table = document.get("paths")
     if not isinstance(paths_table, Table):
