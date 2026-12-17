@@ -109,11 +109,11 @@
             <div class="field-group">
               <label for="post-status">Status</label>
               <select id="post-status" name="status">
-                <option value="draft" selected>Draft (local preview only)</option>
-                <option value="published">Published (include in index.html)</option>
+                <option value="published" selected>Published (include in index.html)</option>
+                <option value="draft">Draft (local preview only)</option>
               </select>
               <p id="status-help" class="hint">
-                Drafts appear in local preview only and are excluded from <code>{{ output_dir_display }}/index.html</code>.
+                Published posts are written into <code>{{ output_dir_display }}/index.html</code> and included when Wrangler deploys.
               </p>
             </div>
 
@@ -145,7 +145,7 @@
 
             <div class="save-bar">
               <button id="save-button" class="primary full-width" type="submit">
-                {% if editing %}Save changes and build preview{% else %}Save post and build preview{% endif %}
+                {% if editing %}Save changes and build preview{% else %}Publish &amp; update index.html{% endif %}
               </button>
               <p class="hint keyboard-hint">Shortcut: <kbd>Ctrl</kbd>+<kbd>S</kbd> (or <kbd>⌘</kbd>+<kbd>S</kbd>)</p>
               <p id="status-message" class="status-banner" role="status" aria-live="polite"></p>
@@ -237,10 +237,25 @@
                 Published index.html
               </button>
             </div>
+            <label class="toggle-switch" for="blog-dark-mode">
+              <input
+                id="blog-dark-mode"
+                class="toggle-switch-input"
+                type="checkbox"
+                role="switch"
+                aria-checked="{{ 'true' if blog_dark_mode else 'false' }}"
+                {% if blog_dark_mode %}checked{% endif %}
+              >
+              <span class="toggle-switch-track" aria-hidden="true">
+                <span class="toggle-switch-thumb"></span>
+              </span>
+              <span class="toggle-switch-label">Blog dark mode</span>
+            </label>
             <button type="button" id="refresh-preview-button">Refresh</button>
             <a id="open-preview" class="button-link" href="/preview/" target="_blank" rel="noopener">Open in new tab</a>
           </div>
         </div>
+        <p id="theme-status" class="status-banner" role="status" aria-live="polite"></p>
         <iframe id="preview-frame" title="Generated site preview" src="/preview/"></iframe>
       </section>
     </main>

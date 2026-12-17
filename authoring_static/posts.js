@@ -46,6 +46,66 @@
     });
   }
 
+  document.querySelectorAll(".post-status-form").forEach((form) => {
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const article = form.closest("article");
+      const statusButton = form.querySelector("button");
+      const statusBadge = article?.querySelector(".post-status");
+      const actionMessage = article?.querySelector(".post-action-message");
+      const targetStatus = form.elements.status.value;
+      const previousLabel = statusButton.textContent.trim();
+
+      statusButton.disabled = true;
+      statusButton.textContent =
+        targetStatus === "published" ? "Publishing…" : "Reverting to draft…";
+      setBanner(
+        actionMessage,
+        "busy",
+        targetStatus === "published"
+          ? "Publishing post and updating index.html…"
+          : "Reverting post to draft and updating index.html…",
+      );
+
+      try {
+        const response = await fetch(form.dataset.apiAction, {
+          method: "POST",
+          body: new FormData(form),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Unable to update post status.");
+        }
+
+        const nowPublished = result.status === "published";
+        if (statusBadge) {
+          statusBadge.textContent = result.status;
+          statusBadge.className = `post-status post-status--${result.status}`;
+        }
+        form.elements.status.value = nowPublished ? "draft" : "published";
+        statusButton.textContent = nowPublished ? "Revert to draft" : "Publish";
+        statusButton.className = nowPublished ? "secondary" : "primary";
+        const display = result.output_display || "build";
+        setBanner(
+          actionMessage,
+          "success",
+          nowPublished
+            ? `Published and updated ${display}/index.html (${result.published} published, ${result.drafts} draft(s)).`
+            : `Reverted to draft and updated ${display}/index.html (${result.published} published, ${result.drafts} draft(s)).`,
+        );
+      } catch (error) {
+        statusButton.textContent = previousLabel;
+        setBanner(
+          actionMessage,
+          "error",
+          error.message || "Unable to update post status.",
+        );
+      } finally {
+        statusButton.disabled = false;
+      }
+    });
+  });
+
   document.querySelectorAll(".delete-post-form").forEach((form) => {
     form.addEventListener("submit", async (event) => {
       if (form.dataset.confirmed === "true") return;
@@ -63,7 +123,9 @@
       form.dataset.confirmed = "true";
       form.elements.confirm.value = "yes";
       const deleteButton = form.querySelector("button");
-      const deleteMessage = form.querySelector(".delete-post-message");
+      const deleteMessage = form
+        .closest("article")
+        ?.querySelector(".delete-post-message");
       deleteButton.disabled = true;
 
       try {

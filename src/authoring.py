@@ -723,6 +723,36 @@ def update_post(
     return destination
 
 
+def set_post_status(
+    project_root: Path,
+    *,
+    slug: str,
+    status: str,
+    expected_revision: str | None = None,
+) -> Path:
+    """Update a post's published or draft status while preserving its content and history."""
+    if not isinstance(status, str) or status not in {"published", "draft"}:
+        raise SourceError("status must be 'published' or 'draft'")
+    source, post = _find_post(project_root, slug)
+    record = _record_from_post(source, post)
+    if expected_revision is not None and record["_revision"] != expected_revision:
+        raise RevisionConflict(
+            "The post changed since it was loaded; reload before changing its status."
+        )
+    if record["status"] == status:
+        return source
+    return update_post(
+        project_root,
+        slug=record["slug"],
+        title=record["title"],
+        timestamp=record["timestamp"],
+        status=status,
+        summary=record["summary"],
+        items=record["items"],
+        expected_revision=record["_revision"],
+    )
+
+
 def delete_post(project_root: Path, *, slug: str) -> tuple[Path, int]:
     """Delete a post, its owned media, and its saved revisions transactionally."""
     if not isinstance(slug, str) or SLUG_PATTERN.fullmatch(slug) is None:

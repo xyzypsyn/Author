@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ site.language }}">
+<html lang="{{ site.language }}" data-theme="{{ 'dark' if site.dark_mode else 'light' }}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -31,7 +31,7 @@
         {% if post.status == "draft" %}
         <p class="draft-preview-notice">Draft preview only — not included in build/.</p>
         {% endif %}
-        <details class="post-entry"{% if loop.first %} open{% endif %}>
+        <details class="post-entry"{% if loop.index <= 3 %} open{% endif %}>
           <summary>
             <time datetime="{{ post.timestamp.isoformat() }}">{{ post.date.strftime("%m-%d-%y") }} {{ post.timestamp.strftime("%H:%M:%S") }} UTC</time>
             {% if post.title %}<span class="post-title">{{ post.title }}</span>{% endif %}

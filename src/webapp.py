@@ -30,6 +30,7 @@ from .authoring import (
     get_post_history,
     get_post_record,
     restore_post_revision,
+    set_post_status,
     update_post,
 )
 from .builder import build
@@ -39,7 +40,7 @@ from .frontmatter import SourceError
 from .image_import import normalize_image
 from .limits import MAX_DEPLOYED_FILE_BYTES
 from .parser import parse_post
-from .site_settings import project_settings, save_project_settings
+from .site_settings import project_settings, save_project_settings, save_site_dark_mode
 from .workspaces import APPLICATION_ROOT
 from .youtube import extract_youtube_video_id
 
@@ -152,6 +153,7 @@ def create_app(project_root: Path) -> Flask:
             "pages_deploy_configured": configured,
             "pages_project_name": settings["project_name"],
             "pages_branch": settings["branch"],
+            "blog_dark_mode": settings["dark_mode"],
         }
 
     def author_output_summary() -> dict[str, object]:
@@ -307,16 +309,49 @@ def create_app(project_root: Path) -> Flask:
         if not expected_token or not hmac.compare_digest(expected_token, supplied_token):
             abort(403)
         try:
+            if "dark_mode_submitted" in request.form or "dark_mode" in request.form:
+                dark_mode: bool | None = request.form.get("dark_mode") in {"on", "true", "1"}
+            else:
+                dark_mode = None
             settings = save_project_settings(
                 project_root,
                 output=request.form.get("output", ""),
                 pages_enabled=request.form.get("pages_enabled") == "on",
                 project_name=request.form.get("project_name", ""),
                 branch=request.form.get("branch", ""),
+                dark_mode=dark_mode,
             )
         except (SourceError, OSError, ValueError) as exc:
             return jsonify(error=str(exc)), 400
         return jsonify(saved=True, settings=settings)
+
+    @app.put("/api/settings/theme")
+    def save_theme_setting():
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.host:
+            abort(403)
+        expected_token = session.get("csrf_token", "")
+        supplied_token = request.form.get("csrf_token", "")
+        if not expected_token or not hmac.compare_digest(expected_token, supplied_token):
+            abort(403)
+        try:
+            dark_mode = request.form.get("dark_mode") in {"on", "true", "1"}
+            settings = save_site_dark_mode(project_root, dark_mode)
+            published, drafts = build(project_root)
+            build(project_root, include_drafts=True)
+            summary = author_output_summary()
+        except (SourceError, FileNotFoundError, OSError, ValueError) as exc:
+            return jsonify(error=str(exc)), 400
+        return jsonify(
+            saved=True,
+            dark_mode=settings["dark_mode"],
+            published=published,
+            drafts=drafts,
+            output=summary["output_dir"],
+            output_display=summary["output_dir_display"],
+            index_exists=summary["index_exists"],
+            output_file_count=summary["output_file_count"],
+        )
 
     @app.get("/history/<slug>")
     def post_history_page(slug: str):
@@ -449,6 +484,58 @@ def create_app(project_root: Path) -> Flask:
             index_exists=summary["index_exists"],
             output_file_count=summary["output_file_count"],
         )
+
+    @app.post("/api/posts/<slug>/status", endpoint="post_status_api")
+    @app.post("/posts/<slug>/status")
+    def set_post_status_page(slug: str):
+        api_request = request.path.startswith("/api/")
+        require_local_csrf()
+        target_status = request.form.get("status", "")
+        if target_status not in {"published", "draft"}:
+            if api_request:
+                return jsonify(error="Status must be 'published' or 'draft'."), 400
+            abort(400)
+
+        try:
+            set_post_status(project_root, slug=slug, status=target_status)
+        except (SourceError, RevisionConflict, OSError, UnicodeError) as exc:
+            if api_request:
+                return jsonify(error=f"Status update failed: {exc}"), 400
+            flash(f"Status update failed: {exc}", "error")
+            return redirect("/posts")
+
+        action_label = "Published" if target_status == "published" else "Reverted to draft"
+        try:
+            published, drafts = build(project_root)
+            build(project_root, include_drafts=True)
+            summary = author_output_summary()
+        except (SourceError, OSError, UnicodeError, ValueError) as exc:
+            if api_request:
+                return jsonify(
+                    error=f"{action_label} '{slug}', but rebuilding failed: {exc}"
+                ), 422
+            flash(
+                f"{action_label} '{slug}', but rebuilding failed: {exc}",
+                "error",
+            )
+            return redirect("/posts")
+
+        if api_request:
+            return jsonify(
+                updated=True,
+                slug=slug,
+                status=target_status,
+                published=published,
+                drafts=drafts,
+                output=summary["output_dir"],
+                output_display=summary["output_dir_display"],
+            )
+        flash(
+            f"{action_label} '{slug}'. Built {published} published post(s); "
+            f"skipped {drafts} draft(s).",
+            "success",
+        )
+        return redirect("/posts")
 
     @app.post("/api/posts/<slug>/delete", endpoint="delete_post_api")
     @app.post("/posts/<slug>/delete")

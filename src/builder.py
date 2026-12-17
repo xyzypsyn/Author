@@ -17,6 +17,12 @@ from .parser import (
 
 def build(project_root: Path, *, include_drafts: bool = False) -> tuple[int, int]:
     config = load_config(project_root)
+    site_config = config.get("site")
+    if not isinstance(site_config, dict):
+        raise SourceError("config.toml: 'site' must be a table")
+    dark_mode = site_config.get("dark_mode", False)
+    if not isinstance(dark_mode, bool):
+        raise SourceError("config.toml: site.dark_mode must be a boolean")
     posts_dir = project_root / config["paths"]["posts"]
     templates_dir = project_root / config["paths"]["templates"]
     static_dir = project_root / config["paths"]["static"]

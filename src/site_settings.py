@@ -14,10 +14,46 @@ from .deployment import validate_pages_target
 from .frontmatter import SourceError
 
 
+def _read_config_document(config_path: Path):
+    try:
+        return tomlkit.parse(config_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ParseError) as exc:
+        raise SourceError(f"{config_path}: unable to read project settings: {exc}") from exc
+
+
+def _write_config_document(root: Path, config_path: Path, document) -> None:
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=root,
+            prefix=".config.toml.",
+            delete=False,
+        ) as handle:
+            temporary_path = Path(handle.name)
+            handle.write(tomlkit.dumps(document))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary_path, stat.S_IMODE(config_path.stat().st_mode))
+        os.replace(temporary_path, config_path)
+    except OSError as exc:
+        raise SourceError(f"{config_path}: unable to save project settings: {exc}") from exc
+    finally:
+        if temporary_path is not None and temporary_path.exists():
+            temporary_path.unlink()
+
+
 def project_settings(project_root: Path) -> dict[str, Any]:
     config = load_config(project_root)
+    site = config.get("site", {})
     paths = config.get("paths", {})
     deploy = config.get("deploy", {})
+    if not isinstance(site, dict):
+        raise SourceError("config.toml: project requires a [site] table")
+    dark_mode = site.get("dark_mode", False)
+    if not isinstance(dark_mode, bool):
+        raise SourceError("config.toml: site.dark_mode must be a boolean")
     if not isinstance(paths, dict):
         raise SourceError("config.toml: project requires a [paths] table")
     if not isinstance(deploy, dict):
@@ -28,7 +64,21 @@ def project_settings(project_root: Path) -> dict[str, Any]:
         "pages_enabled": deploy.get("provider") == "cloudflare_pages",
         "project_name": deploy.get("project_name", ""),
         "branch": deploy.get("branch", ""),
+        "dark_mode": dark_mode,
     }
+
+
+def save_site_dark_mode(project_root: Path, dark_mode: bool) -> dict[str, Any]:
+    """Persist the blog's dark_mode setting in config.toml and return updated settings."""
+    root = project_root.resolve()
+    config_path = root / "config.toml"
+    document = _read_config_document(config_path)
+    site_table = document.get("site")
+    if not isinstance(site_table, Table):
+        raise SourceError("config.toml: project requires a [site] table")
+    site_table["dark_mode"] = bool(dark_mode)
+    _write_config_document(root, config_path, document)
+    return project_settings(root)
 
 
 def save_project_settings(
@@ -38,13 +88,11 @@ def save_project_settings(
     pages_enabled: bool,
     project_name: str,
     branch: str,
+    dark_mode: bool | None = None,
 ) -> dict[str, Any]:
     root = project_root.resolve()
     config_path = root / "config.toml"
-    try:
-        document = tomlkit.parse(config_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ParseError) as exc:
-        raise SourceError(f"{config_path}: unable to read project settings: {exc}") from exc
+    document = _read_config_document(config_path)
 
     if not isinstance(output, str) or not output.strip():
         raise SourceError("Build output directory cannot be empty")
@@ -77,29 +125,16 @@ def save_project_settings(
             if not deploy_table:
                 del document["deploy"]
 
+    if dark_mode is not None:
+        site_table = document.get("site")
+        if not isinstance(site_table, Table):
+            raise SourceError("config.toml: project requires a [site] table")
+        site_table["dark_mode"] = bool(dark_mode)
+
     paths_table = document.get("paths")
     if not isinstance(paths_table, Table):
         raise SourceError("config.toml: project requires a [paths] table")
     paths_table["output"] = output
-    temporary_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=root,
-            prefix=".config.toml.",
-            delete=False,
-        ) as handle:
-            temporary_path = Path(handle.name)
-            handle.write(tomlkit.dumps(document))
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary_path, stat.S_IMODE(config_path.stat().st_mode))
-        os.replace(temporary_path, config_path)
-    except OSError as exc:
-        raise SourceError(f"{config_path}: unable to save project settings: {exc}") from exc
-    finally:
-        if temporary_path is not None and temporary_path.exists():
-            temporary_path.unlink()
+    _write_config_document(root, config_path, document)
 
     return project_settings(root)

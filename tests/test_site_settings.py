@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from src.frontmatter import SourceError
-from src.site_settings import project_settings, save_project_settings
+from src.site_settings import project_settings, save_project_settings, save_site_dark_mode
 
 
 class SiteSettingsTests(unittest.TestCase):
@@ -93,6 +93,30 @@ output = "build"
                 original,
             )
             self.assertEqual(project_settings(root)["output"], "build")
+            self.assertFalse(project_settings(root)["dark_mode"])
+
+    def test_saves_and_validates_site_dark_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_project(Path(temporary))
+
+            self.assertFalse(project_settings(root)["dark_mode"])
+            enabled = save_site_dark_mode(root, True)
+            self.assertTrue(enabled["dark_mode"])
+            config = tomllib.loads((root / "config.toml").read_text(encoding="utf-8"))
+            self.assertTrue(config["site"]["dark_mode"])
+
+            # Saving other settings without dark_mode preserves the theme toggle.
+            preserved = save_project_settings(
+                root,
+                output="dist",
+                pages_enabled=False,
+                project_name="",
+                branch="",
+            )
+            self.assertTrue(preserved["dark_mode"])
+
+            disabled = save_site_dark_mode(root, False)
+            self.assertFalse(disabled["dark_mode"])
 
 
 if __name__ == "__main__":

@@ -75,6 +75,9 @@ branch = "main"
             self.assertIn(b"Output directory &amp; Wrangler", page.data)
             self.assertIn(b"build/index.html", page.data)
             self.assertIn(b"Published index.html", page.data)
+            self.assertIn(b"Blog dark mode", page.data)
+            self.assertIn(b'id="blog-dark-mode"', page.data)
+            self.assertIn(b'<option value="published" selected>', page.data)
             self.assertIn(b'id="deploy-dialog"', page.data)
             self.assertIn(b"Deploy to Cloudflare Pages", page.data)
             self.assertIn(b'aria-live="polite"', page.data)
@@ -93,6 +96,7 @@ branch = "main"
             settings_page = client.get("/settings")
             self.assertEqual(settings_page.status_code, 200)
             self.assertIn(b"Output directory", settings_page.data)
+            self.assertIn(b"Dark mode for the blog", settings_page.data)
             self.assertIn(b"Load Pages projects from Wrangler", settings_page.data)
             css_response = client.get("/authoring-static/author.css")
             self.assertEqual(css_response.status_code, 200)
@@ -401,8 +405,12 @@ branch = "main"
             self.assertEqual(build_response.status_code, 302)
             self.assertEqual(build_response.headers["Location"], "/posts")
             posts_page = client.get("/posts")
+            self.assertIn(b' class="post-card-actions"', posts_page.data)
+            self.assertIn(b' class="post-status-form"', posts_page.data)
             self.assertIn(b' class="delete-post-form"', posts_page.data)
             self.assertIn(b'data-api-action="/api/posts/', posts_page.data)
+            self.assertIn(b"Publish", posts_page.data)
+            self.assertIn(b"Revert to draft", posts_page.data)
             self.assertIn(b"Built 1 published post(s)", posts_page.data)
             posts_script = client.get("/authoring-static/posts.js")
             self.assertEqual(posts_script.status_code, 200)
@@ -411,6 +419,42 @@ branch = "main"
             self.assertIn(b"dataset.apiAction", posts_script.data)
             self.assertNotIn(b"Stale site-local Author script", posts_script.data)
             posts_script.close()
+
+            cross_origin_status = client.post(
+                "/api/posts/working-draft/status",
+                data={"csrf_token": csrf_token, "status": "published"},
+                headers={"Origin": "http://attacker.example"},
+            )
+            self.assertEqual(cross_origin_status.status_code, 403)
+            invalid_status = client.post(
+                "/api/posts/working-draft/status",
+                data={"csrf_token": csrf_token, "status": "archived"},
+            )
+            self.assertEqual(invalid_status.status_code, 400)
+            publish_draft_response = client.post(
+                "/api/posts/working-draft/status",
+                data={"csrf_token": csrf_token, "status": "published"},
+            )
+            self.assertEqual(publish_draft_response.status_code, 200)
+            self.assertEqual(publish_draft_response.json["status"], "published")
+            self.assertEqual(publish_draft_response.json["published"], 2)
+            self.assertEqual(publish_draft_response.json["drafts"], 0)
+            self.assertIn(
+                "working-draft",
+                (root / "release/index.html").read_text(encoding="utf-8"),
+            )
+            revert_draft_response = client.post(
+                "/api/posts/working-draft/status",
+                data={"csrf_token": csrf_token, "status": "draft"},
+            )
+            self.assertEqual(revert_draft_response.status_code, 200)
+            self.assertEqual(revert_draft_response.json["status"], "draft")
+            self.assertEqual(revert_draft_response.json["published"], 1)
+            self.assertEqual(revert_draft_response.json["drafts"], 1)
+            self.assertNotIn(
+                "working-draft",
+                (root / "release/index.html").read_text(encoding="utf-8"),
+            )
 
             unauthorized_preview = client.post("/api/built-site-preview")
             self.assertEqual(unauthorized_preview.status_code, 403)
@@ -479,6 +523,39 @@ branch = "main"
             self.assertNotIn(b'data-post-title="Working draft"', rebuilt_posts.data)
             release_site = (root / "release/index.html").read_text(encoding="utf-8")
             self.assertNotIn("working-draft", release_site)
+            self.assertIn('data-theme="light"', release_site)
+
+            cross_origin_theme = client.put(
+                "/api/settings/theme",
+                data={"csrf_token": csrf_token, "dark_mode": "on"},
+                headers={"Origin": "http://attacker.example"},
+            )
+            self.assertEqual(cross_origin_theme.status_code, 403)
+
+            dark_theme_response = client.put(
+                "/api/settings/theme",
+                data={"csrf_token": csrf_token, "dark_mode": "on"},
+                headers={"Origin": "http://localhost"},
+                base_url="http://localhost",
+            )
+            self.assertEqual(dark_theme_response.status_code, 200)
+            self.assertTrue(dark_theme_response.json["dark_mode"])
+            release_dark = (root / "release/index.html").read_text(encoding="utf-8")
+            self.assertIn('data-theme="dark"', release_dark)
+            dark_preview = client.get("/preview/")
+            self.assertIn(b'data-theme="dark"', dark_preview.data)
+            dark_preview.close()
+
+            light_theme_response = client.put(
+                "/api/settings/theme",
+                data={"csrf_token": csrf_token, "dark_mode": "off"},
+                headers={"Origin": "http://localhost"},
+                base_url="http://localhost",
+            )
+            self.assertEqual(light_theme_response.status_code, 200)
+            self.assertFalse(light_theme_response.json["dark_mode"])
+            release_light = (root / "release/index.html").read_text(encoding="utf-8")
+            self.assertIn('data-theme="light"', release_light)
 
 if __name__ == "__main__":
     unittest.main()

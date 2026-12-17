@@ -16,6 +16,8 @@
   const draftModeButton = document.querySelector("#preview-mode-draft");
   const publishedModeButton = document.querySelector("#preview-mode-published");
   const refreshPreviewButton = document.querySelector("#refresh-preview-button");
+  const darkModeToggle = document.querySelector("#blog-dark-mode");
+  const themeStatus = document.querySelector("#theme-status");
 
   const outputDisplay = form.dataset.outputDisplay || "build";
   let slugWasEdited = false;
@@ -834,6 +836,46 @@
   }
   if (refreshPreviewButton) {
     refreshPreviewButton.addEventListener("click", () => setPreviewMode(activePreviewMode, true));
+  }
+  if (darkModeToggle) {
+    darkModeToggle.addEventListener("change", async () => {
+      const enabled = darkModeToggle.checked;
+      darkModeToggle.setAttribute("aria-checked", String(enabled));
+      darkModeToggle.disabled = true;
+      setBanner(themeStatus, "busy", "Updating blog theme…");
+      const formData = new FormData();
+      formData.append("csrf_token", form.elements.csrf_token.value);
+      formData.append("dark_mode", enabled ? "on" : "off");
+      try {
+        const response = await fetch("/api/settings/theme", {
+          method: "PUT",
+          body: formData,
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Unable to update blog dark mode.");
+        }
+        updateOutputSummary(result);
+        setPreviewMode(activePreviewMode, true);
+        setBanner(
+          themeStatus,
+          "success",
+          result.dark_mode
+            ? `Blog dark mode enabled. Updated ${result.output_display || outputDisplay}/index.html and preview.`
+            : `Blog dark mode disabled (light mode). Updated ${result.output_display || outputDisplay}/index.html and preview.`,
+        );
+      } catch (error) {
+        darkModeToggle.checked = !enabled;
+        darkModeToggle.setAttribute("aria-checked", String(!enabled));
+        setBanner(
+          themeStatus,
+          "error",
+          error.message || "Unable to update blog dark mode.",
+        );
+      } finally {
+        darkModeToggle.disabled = false;
+      }
+    });
   }
 
   const deployButton = document.querySelector("#deploy-button");

@@ -135,7 +135,7 @@ every manifest entry must point to an existing file.
    replacing output;
 3. rejects duplicate slugs and invalid or missing media references;
 4. sorts published posts by descending timestamp, then slug;
-5. renders the newest published entry open and older entries closed;
+5. renders the first three published entries open and older entries closed;
 6. copies referenced media and local CSS/JavaScript to the configured output
    directory (default `build/`); and
 7. writes a reproducible `index.html` there.

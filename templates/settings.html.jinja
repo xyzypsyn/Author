@@ -45,6 +45,26 @@
         </fieldset>
 
         <fieldset>
+          <legend>Blog appearance</legend>
+          <input type="hidden" name="dark_mode_submitted" value="1">
+          <label class="toggle-switch" for="settings-blog-dark-mode">
+            <input
+              id="settings-blog-dark-mode"
+              class="toggle-switch-input"
+              name="dark_mode"
+              type="checkbox"
+              role="switch"
+              {% if settings.dark_mode %}checked{% endif %}
+            >
+            <span class="toggle-switch-track" aria-hidden="true">
+              <span class="toggle-switch-thumb"></span>
+            </span>
+            <span class="toggle-switch-label">Dark mode for the blog</span>
+          </label>
+          <p>Applies dark mode to the generated blog (<code>index.html</code>) and Author preview.</p>
+        </fieldset>
+
+        <fieldset>
           <legend>Cloudflare Pages</legend>
           <label>
             <input
