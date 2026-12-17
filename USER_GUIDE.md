@@ -7,9 +7,10 @@ the program. For the shortest setup, see [QUICKSTART.md](QUICKSTART.md).
 ## What runs where
 
 Author is a Python command-line program with a browser interface served only
-on your own computer. It does not need a GitHub login and does not upload,
-commit, or deploy anything. It writes posts, media, revision snapshots, and
-build output only in the selected site project.
+on your own computer. It does not need a GitHub login or commit/push your
+source. It writes posts, media, revision snapshots, and build output only in
+the selected site project. If configured, Author can call Wrangler to deploy
+the built output to Cloudflare Pages after an explicit confirmation.
 
 For a blog that should not be pushed to the program repository, keep two
 directories:
@@ -133,39 +134,68 @@ Build the site with:
 "$HOME/apps/f21-author/.venv/bin/author" --project-dir "$HOME/blogs/f21p" build
 ```
 
-The output is `$HOME/blogs/f21p/build/`. Drafts are excluded. The build
-validates posts and media before replacing output, so a failed build leaves an
-existing `build/` unchanged. The generator does not deploy to Cloudflare and
-does not provide a Wrangler upload button. Deploy only the generated `build/`
-directory using your Cloudflare Pages deployment method.
+The output directory is configured by `[paths].output` in the blog's
+`config.toml` (default: `build`, relative to the project root). Set it to
+another relative or absolute directory if desired. Drafts are excluded. The
+build validates posts and media before replacing output, so a failed build
+leaves the existing output unchanged.
 
-### Easiest: upload the build in Cloudflare's dashboard
+Saving in the browser builds the deployable published site and the
+draft-inclusive local preview. The **Browse existing posts** page provides an
+overview with search, filters, preview links, and edit links. The generator
+rebuilds the whole static output on save; this project renders all entries into
+one `index.html`, so a full rebuild keeps ordering and media references
+consistent.
 
-Use a Pages **Direct Upload** project, not a Git-integrated project. In the
-Cloudflare dashboard, create a Pages project using Direct Upload, then upload
-the `build/` folder from your blog project. Direct Upload sends the generated
-site, not your posts, media originals, or program source. The dashboard also
-accepts a ZIP of the build output. See Cloudflare's
-[Direct Upload guide](https://developers.cloudflare.com/pages/get-started/direct-upload/).
+### Enable Wrangler deployment from Author
 
-### Command line: deploy with Wrangler
-
-This method requires Node.js and npm. Wrangler logs in to Cloudflare; that is
-separate from your GitHub (`gh`) login. From any terminal:
+Install Wrangler once and authenticate with your Cloudflare account:
 
 ```bash
-npx wrangler login
-npx wrangler pages project create f21p
-npx wrangler pages deploy "$HOME/blogs/f21p/build" --project-name f21p
+npm install --global wrangler
+wrangler login
+wrangler pages project create f21p
 ```
 
-The project-create command asks for the production branch. Use the same Pages
-project name for future deployments. The deploy command uploads only the
-`build/` directory. See Cloudflare's
-[Wrangler Direct Upload instructions](https://developers.cloudflare.com/pages/get-started/direct-upload/)
+If the Pages project already exists, skip the create command. It asks for the
+production branch; note that branch name. In the blog's `config.toml`, keep or
+set the desired output directory and add:
+
+```toml
+[deploy]
+provider = "cloudflare_pages"
+project_name = "f21p"
+branch = "main"
+```
+
+Replace `main` with the production branch configured for your Pages project.
+The same project and branch are used by both the GUI and CLI. This config
+stores no Cloudflare credentials; Wrangler uses the local account session
+created by `wrangler login`, separate from GitHub (`gh`) authentication.
+
+After saving a post, review the preview and click **Deploy to Cloudflare
+Pages**. Author asks for confirmation, rebuilds and validates the published
+output, then runs Wrangler to upload only the configured output directory.
+Drafts are excluded. Deployment never happens automatically on save. You can
+also run the explicit CLI command:
+
+```bash
+"$HOME/apps/f21-author/.venv/bin/author" --project-dir "$HOME/blogs/f21p" deploy
+```
+
+Deployment errors from Wrangler are shown in the browser or terminal. The
+button requires Wrangler to be installed in `PATH` and already authenticated.
+See Cloudflare's [Direct Upload guide](https://developers.cloudflare.com/pages/get-started/direct-upload/)
 and [Pages limits](https://developers.cloudflare.com/pages/platform/limits/).
 The Free plan permits 20,000 files per site and each file is limited to 25 MiB;
 Author enforces those same limits by default.
+
+### Alternative: dashboard upload
+
+You can still use Cloudflare's dashboard for a Pages **Direct Upload** project.
+Upload the configured output directory (or a ZIP of it); this sends the built
+site, not your post sources, media originals, or program checkout. See
+Cloudflare's [Direct Upload guide](https://developers.cloudflare.com/pages/get-started/direct-upload/).
 
 For a local check of the built output, open another terminal and run:
 
@@ -173,7 +203,9 @@ For a local check of the built output, open another terminal and run:
 python3 -m http.server 8000 --bind 127.0.0.1 --directory "$HOME/blogs/f21p/build"
 ```
 
-Visit <http://127.0.0.1:8000/> and stop the server with **Ctrl+C**.
+If you changed `[paths].output`, replace `build` in that command with your
+configured directory. Visit <http://127.0.0.1:8000/> and stop the server with
+**Ctrl+C**.
 
 ## Update and back up
 

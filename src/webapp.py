@@ -31,6 +31,7 @@ from .authoring import (
 )
 from .builder import build
 from .config import load_config
+from .deployment import deploy_pages
 from .frontmatter import SourceError
 from .image_import import normalize_image
 from .limits import MAX_DEPLOYED_FILE_BYTES
@@ -59,6 +60,15 @@ def create_app(project_root: Path) -> Flask:
     preview_dir = project_root / ".author-preview"
     project_config = load_config(project_root)
     site_title = project_config.get("site", {}).get("title", "Journal")
+    deploy_config = project_config.get("deploy")
+    pages_deploy_configured = (
+        isinstance(deploy_config, dict)
+        and deploy_config.get("provider") == "cloudflare_pages"
+        and isinstance(deploy_config.get("project_name"), str)
+        and bool(deploy_config.get("project_name", "").strip())
+        and isinstance(deploy_config.get("branch"), str)
+        and bool(deploy_config.get("branch", "").strip())
+    )
     posts_dir = project_root / project_config.get("paths", {}).get(
         "posts", "content/posts"
     )
@@ -92,6 +102,15 @@ def create_app(project_root: Path) -> Flask:
             editing=False,
             edit_slug="",
             initial_post=None,
+            pages_deploy_configured=pages_deploy_configured,
+            pages_project_name=(
+                deploy_config.get("project_name", "")
+                if pages_deploy_configured
+                else ""
+            ),
+            pages_branch=(
+                deploy_config.get("branch", "") if pages_deploy_configured else ""
+            ),
         )
 
     @app.get("/edit/<slug>")
@@ -109,6 +128,15 @@ def create_app(project_root: Path) -> Flask:
             editing=True,
             edit_slug=slug,
             initial_post=initial_post,
+            pages_deploy_configured=pages_deploy_configured,
+            pages_project_name=(
+                deploy_config.get("project_name", "")
+                if pages_deploy_configured
+                else ""
+            ),
+            pages_branch=(
+                deploy_config.get("branch", "") if pages_deploy_configured else ""
+            ),
         )
 
     @app.get("/history/<slug>")
@@ -397,6 +425,25 @@ def create_app(project_root: Path) -> Flask:
             return jsonify(error=str(exc)), 409
         except (json.JSONDecodeError, SourceError, OSError, TypeError, ValueError) as exc:
             return jsonify(error=str(exc)), 400
+
+    @app.post("/api/deploy")
+    def deploy_site():
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.host:
+            abort(403)
+
+        expected_token = session.get("csrf_token", "")
+        supplied_token = request.form.get("csrf_token", "")
+        if not expected_token or not hmac.compare_digest(expected_token, supplied_token):
+            abort(403)
+
+        try:
+            output = deploy_pages(project_root)
+        except SourceError as exc:
+            return jsonify(error=str(exc)), 400
+        except (FileNotFoundError, OSError, ValueError) as exc:
+            return jsonify(error=f"Unable to deploy site: {exc}"), 400
+        return jsonify(deployed=True, output=output)
 
     @app.get("/preview")
     def preview_redirect():

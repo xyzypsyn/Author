@@ -18,7 +18,8 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Generated files go to `build/`; only this directory should be deployed. The
+Generated files go to the configured `[paths].output` directory (default
+`build/`); deploy only that output directory. The
 newest published post is initially open. The page has a compact journal
 header, consistent date disclosures, grouped image galleries with a keyboard
 operable lightbox, and native audio controls. Posts remain readable without
@@ -128,7 +129,9 @@ ordered text/gallery/audio/document/YouTube items, multiple images per
 gallery, and a local preview that includes drafts. Plain-text
 `[code]...[/code]` blocks are preserved as code; pasted HTML is sanitized.
 Drafts appear in the Author preview with a warning but are excluded from
-`build/`, the directory used for deployment.
+`build/`, the directory used for deployment. Saving in the browser builds the
+published site and refreshes the draft-inclusive local preview; the post
+library separately lists, searches, previews, and edits posts.
 Use **Browse existing posts** to search, preview, and edit entries. Editing
 preserves each post slug and existing media IDs; a successful edit saves a
 recoverable source and manifest snapshot under `.author-history/`. Open
@@ -170,14 +173,16 @@ new assets can use `path` values relative to the YAML file:
 .venv/bin/author media-audit
 .venv/bin/author add-post --file another-post.yaml
 .venv/bin/author preview
+.venv/bin/author deploy
 ```
 
 Keep the exported `_revision` field in the YAML; edits based on a stale export
 are rejected. Restoring also snapshots the current state and retains newer
 registered assets in the manifest, so newly imported media remains registered
 and IDs are never reused. Edits and restores retain the slug and never delete
-media files. Permanent post/media deletion and Cloudflare deployment are
-separate operations and are not part of the current editing workflow.
+media files. Permanent post/media deletion is not part of the current editing
+workflow. Cloudflare deployment is a separate, explicit action available
+through the browser after saving or with `author deploy` from the CLI.
 
 The site title is configured in `[site]` in `config.toml`. Optional `email` and
 `phone` values add mail and call links to the header; leave them unset if the
@@ -193,5 +198,6 @@ site should not publish contact details.
 .venv/bin/author --help
 ```
 
-The generated site is still deployed from `build/`; the authoring app is a
-local tool and is not included in the deployed site.
+The generated site is deployed from the configured output directory (default
+`build/`); the authoring app is a local tool and is not included in the
+deployed site.

@@ -1,7 +1,8 @@
 # Author Quickstart
 
 Author is a local browser app for writing posts and building your site. It does
-not sign in to GitHub, push files, or deploy your site. Python 3.12 or newer is
+not sign in to GitHub or push files. If configured, it can deploy to Cloudflare
+Pages through Wrangler after a separate confirmation. Python 3.12 or newer is
 required; `python3` may point to 3.12, 3.14, or another supported version.
 
 ## Fastest: run from this checkout
@@ -68,10 +69,12 @@ to adopt them.
 
 ## Write and build
 
-In Author, create a post, add text or media, and save it. Leave **Status** as
-**Draft** while composing; drafts appear in the local preview but are excluded
-from the deployable build. Set a post to **Published** when it should appear on
-the public site.
+In Author, create a post, add text or media, and save it. Saving writes the post,
+builds the published site, and refreshes the local preview, which includes
+drafts. Use **Browse existing posts** for the in-browser post overview, search,
+preview, and editing. Leave **Status** as **Draft** while composing; drafts
+appear only in the local preview. Set a post to **Published** when it should
+appear on the public site.
 
 Build from the program checkout for the separate site:
 
@@ -79,7 +82,14 @@ Build from the program checkout for the separate site:
 "$HOME/apps/f21-author/.venv/bin/author" --project-dir "$HOME/blogs/f21p" build
 ```
 
-The generated site is in `~/blogs/f21p/build/`. Author does not deploy it.
-Upload/deploy only that `build/` directory using your Cloudflare Pages
-workflow. See [USER_GUIDE.md](USER_GUIDE.md) for setup details, editing,
-backups, updates, and deployment notes.
+The generated site is in `~/blogs/f21p/build/`. Set a different build
+destination in the site's `config.toml` under `[paths].output`. Author never
+deploys just because you saved or previewed.
+
+To add the explicit Cloudflare Pages button, configure the site project's
+`config.toml` with your Pages project name and production branch, then install
+and authenticate Wrangler. After saving a post, review the local preview and
+click **Deploy to Cloudflare Pages**. Author rebuilds the published output and
+asks for confirmation before deploying. Drafts are excluded. The CLI equivalent
+is `author --project-dir "$HOME/blogs/f21p" deploy`. Full Wrangler setup details
+are in [USER_GUIDE.md](USER_GUIDE.md).

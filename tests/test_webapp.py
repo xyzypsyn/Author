@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -35,6 +36,11 @@ media_manifest = "content/media/manifest.json"
 templates = "templates"
 static = "static"
 output = "build"
+
+[deploy]
+provider = "cloudflare_pages"
+project_name = "test-journal"
+branch = "main"
 """,
                 encoding="utf-8",
             )
@@ -52,6 +58,7 @@ output = "build"
             self.assertIn(b"Date and time", page.data)
             self.assertIn(b"Add image gallery", page.data)
             self.assertIn(b"Add YouTube video", page.data)
+            self.assertIn(b"Deploy to Cloudflare Pages", page.data)
             self.assertIn(b'aria-live="polite"', page.data)
             self.assertIn(
                 "frame-src 'self' https://www.youtube-nocookie.com",
@@ -75,6 +82,21 @@ output = "build"
 
             with client.session_transaction() as session:
                 csrf_token = session["csrf_token"]
+
+            unauthorized_deploy = client.post("/api/deploy")
+            self.assertEqual(unauthorized_deploy.status_code, 403)
+            with patch("src.webapp.deploy_pages", return_value="Deployment complete") as deploy:
+                deploy_response = client.post(
+                    "/api/deploy",
+                    data={"csrf_token": csrf_token},
+                    content_type="multipart/form-data",
+                )
+            self.assertEqual(deploy_response.status_code, 200)
+            self.assertEqual(
+                deploy_response.json,
+                {"deployed": True, "output": "Deployment complete"},
+            )
+            deploy.assert_called_once_with(root.resolve())
 
             rejected = client.post(
                 "/api/posts",

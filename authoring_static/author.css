@@ -199,9 +199,11 @@ button:hover {
   font-weight: 700;
 }
 
-#status-message {
+#status-message,
+#deploy-message {
   min-height: 1.5em;
   font-weight: 650;
+  white-space: pre-wrap;
 }
 
 #preview-frame {

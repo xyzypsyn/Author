@@ -9,7 +9,8 @@ project's only copy of its content lives.
 
 The deployment boundary stays explicit:
 
-- `build/` contains published content and is the only directory deployed.
+- The configured published-output directory (default `build/`) contains the
+  site that is deployed.
 - `.author-preview/` is a local preview that can include drafts.
 - YouTube videos are embedded from YouTube; uploads and visibility settings
   remain in the account owner's control.
@@ -26,8 +27,11 @@ command launches it from an Author-compatible checkout.
 The current working tree provides persistent recent-project selection through
 the CLI, a searchable browser post library with editing and revision restore,
 stale-edit detection, structured CLI export/edit/create workflows, and a
-non-destructive media audit. It does not yet create new project folders,
-include a desktop launcher, or provide a Wrangler deployment flow.
+non-destructive media audit. Saving in the browser builds the published site
+and refreshes the local preview. The explicit Wrangler deployment flow is
+available through the browser and CLI when `[deploy]` is configured and
+Wrangler is authenticated. The app does not yet create new project folders or
+include a desktop launcher.
 
 ## Priority 1: Project setup and persistence
 
@@ -77,7 +81,8 @@ and avoid requiring a single-page-app framework.
   prevent losing unsaved form work when navigating away or switching projects.
 - Extend the current revision restore into diff/preview support before
   implementing destructive delete operations.
-- Keep publishing explicit. Previewing or saving must never deploy to Pages.
+- Keep publishing explicit. Previewing or saving must never deploy to Pages;
+  the Wrangler action must remain a deliberate, confirmed operation.
 
 ## Priority 4: Verify the working model
 
@@ -103,9 +108,9 @@ The public app name and menu label are **Author**; the CLI command is `author`.
 `generator.py` may remain an internal module. Renaming the GitHub repository
 and package metadata is a separate naming/release decision.
 
-## Later: Optional Pages deployment
+## Priority 5: Verify optional Pages deployment
 
-After local authoring and preview are dependable, add an opt-in Wrangler flow:
-show what will be deployed, build and validate first, then require an explicit
-confirmation before uploading. Keep local-only authoring fully usable without
-Cloudflare credentials.
+The opt-in Wrangler flow is implemented. Verify it against a real Direct Upload
+Pages project, including production-branch configuration, missing credentials,
+failed uploads, and successful deployment. Keep local-only authoring fully
+usable without Cloudflare credentials or Wrangler installed.

@@ -370,6 +370,42 @@
     updateUtcDisplay();
     updateGeneratedSlug();
   });
+  const deployButton = document.querySelector("#deploy-button");
+  if (deployButton) {
+    deployButton.addEventListener("click", async () => {
+      const projectName = deployButton.dataset.projectName;
+      const branch = deployButton.dataset.branch;
+      if (
+        !window.confirm(
+          `Deploy the published build to Cloudflare Pages project ${projectName} on branch ${branch}? Drafts are excluded.`,
+        )
+      ) {
+        return;
+      }
+
+      const deployMessage = document.querySelector("#deploy-message");
+      const formData = new FormData();
+      formData.append("csrf_token", form.elements.csrf_token.value);
+      deployButton.disabled = true;
+      deployMessage.textContent = "Building and deploying the published site…";
+
+      try {
+        const response = await fetch("/api/deploy", {
+          method: "POST",
+          body: formData,
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Unable to deploy the site.");
+        }
+        deployMessage.textContent = `Deployment complete.\n${result.output}`;
+      } catch (error) {
+        deployMessage.textContent = error.message || "Unable to deploy the site.";
+      } finally {
+        deployButton.disabled = false;
+      }
+    });
+  }
   const initialPost = form.dataset.initialPost
     ? JSON.parse(form.dataset.initialPost)
     : null;

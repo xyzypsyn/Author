@@ -19,6 +19,45 @@ from src.parser import parse_post
 
 
 class AddPostTests(unittest.TestCase):
+    def test_clean_removes_configured_output_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output_dir = root / "release/site"
+            output_dir.mkdir(parents=True)
+            (output_dir / "index.html").write_text("built", encoding="utf-8")
+            preview_dir = root / ".author-preview"
+            preview_dir.mkdir()
+            (preview_dir / "index.html").write_text("preview", encoding="utf-8")
+            (root / "config.toml").write_text(
+                '[paths]\noutput = "release/site"\n',
+                encoding="utf-8",
+            )
+            with (
+                patch("src.cli.select_author_project", return_value=root),
+                patch("src.cli.workspace_state_path"),
+            ):
+                result = author_main(["clean", "--project-dir", str(root)])
+
+            self.assertEqual(result, 0)
+            self.assertFalse(output_dir.exists())
+            self.assertFalse(preview_dir.exists())
+
+    def test_cli_deploy_uses_selected_project(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = StringIO()
+            with (
+                patch("src.cli.select_author_project", return_value=root),
+                patch("src.cli.workspace_state_path"),
+                patch("src.cli.deploy_pages", return_value="Deployment complete") as deploy,
+                redirect_stdout(output),
+            ):
+                result = author_main(["deploy", "--project-dir", str(root)])
+
+            self.assertEqual(result, 0)
+            deploy.assert_called_once_with(root)
+            self.assertIn("Deployment complete", output.getvalue())
+
     def test_cli_creates_full_post_from_yaml_with_relative_media(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -139,6 +178,7 @@ items:
         self.assertIn("setup", output.getvalue())
         self.assertIn("build", output.getvalue())
         self.assertIn("clean", output.getvalue())
+        self.assertIn("deploy", output.getvalue())
         self.assertIn("list", output.getvalue())
         self.assertIn("export", output.getvalue())
         self.assertIn("edit", output.getvalue())

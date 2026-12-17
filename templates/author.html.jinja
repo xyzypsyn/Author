@@ -75,6 +75,30 @@
         <p id="preview-message"></p>
         <a id="open-preview" href="/preview/" target="_blank" rel="noopener">Open preview in a new tab</a>
         <iframe id="preview-frame" title="Generated site preview" src="/preview/"></iframe>
+        <section aria-labelledby="deploy-heading">
+          <h3 id="deploy-heading">Deploy site</h3>
+          {% if pages_deploy_configured %}
+          <p>
+            This uploads the validated published build to Cloudflare Pages
+            project <strong>{{ pages_project_name }}</strong> on branch
+            <strong>{{ pages_branch }}</strong>. Drafts are excluded.
+          </p>
+          <button
+            id="deploy-button"
+            type="button"
+            data-project-name="{{ pages_project_name }}"
+            data-branch="{{ pages_branch }}"
+          >Deploy to Cloudflare Pages</button>
+          {% else %}
+          <p>
+            To enable deployment, configure
+            <code>[deploy]</code>, <code>provider = "cloudflare_pages"</code>,
+            <code>project_name</code>, and <code>branch</code> in
+            <code>config.toml</code>.
+          </p>
+          {% endif %}
+          <p id="deploy-message" role="status" aria-live="polite"></p>
+        </section>
       </section>
     </main>
   </body>

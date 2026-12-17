@@ -1,0 +1,147 @@
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from src.builder import build
+from src.deployment import deploy_pages
+from src.frontmatter import SourceError
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+class DeploymentTests(unittest.TestCase):
+    def make_project(self, root: Path) -> None:
+        (root / "content/posts").mkdir(parents=True)
+        (root / "content/media/vv").mkdir(parents=True)
+        shutil.copytree(PROJECT_ROOT / "templates", root / "templates")
+        shutil.copytree(PROJECT_ROOT / "static", root / "static")
+        (root / "content/media/manifest.json").write_text(
+            json.dumps({"assets": [], "last_allocated_id": 0}),
+            encoding="utf-8",
+        )
+        (root / "config.toml").write_text(
+            """[site]
+title = "Test journal"
+
+[paths]
+posts = "content/posts"
+media = "content/media/vv"
+media_manifest = "content/media/manifest.json"
+templates = "templates"
+static = "static"
+output = "release/site"
+
+[deploy]
+provider = "cloudflare_pages"
+project_name = "test-journal"
+branch = "main"
+""",
+            encoding="utf-8",
+        )
+
+    def test_builds_configured_output_and_calls_wrangler_with_explicit_target(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_project(root)
+            completed = subprocess.CompletedProcess(
+                args=["wrangler"],
+                returncode=0,
+                stdout="Deployment complete",
+                stderr="",
+            )
+            with (
+                patch("src.deployment.shutil.which", return_value="/usr/bin/wrangler"),
+                patch("src.deployment.subprocess.run", return_value=completed) as run,
+            ):
+                output = deploy_pages(root)
+
+            self.assertEqual(output, "Deployment complete")
+            self.assertTrue((root / "release/site/index.html").is_file())
+            command = run.call_args.args[0]
+            self.assertEqual(
+                command,
+                [
+                    "/usr/bin/wrangler",
+                    "pages",
+                    "deploy",
+                    str((root / "release/site").resolve()),
+                    "--project-name",
+                    "test-journal",
+                    "--branch",
+                    "main",
+                ],
+            )
+            self.assertEqual(run.call_args.kwargs["cwd"], root)
+
+    def test_reports_wrangler_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_project(root)
+            failed = subprocess.CompletedProcess(
+                args=["wrangler"],
+                returncode=1,
+                stdout="",
+                stderr="Not authenticated",
+            )
+            with (
+                patch("src.deployment.shutil.which", return_value="/usr/bin/wrangler"),
+                patch("src.deployment.subprocess.run", return_value=failed),
+            ):
+                with self.assertRaisesRegex(SourceError, "Not authenticated"):
+                    deploy_pages(root)
+
+    def test_requires_wrangler_in_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_project(root)
+            with patch("src.deployment.shutil.which", return_value=None):
+                with self.assertRaisesRegex(SourceError, "Wrangler CLI was not found"):
+                    deploy_pages(root)
+
+    def test_requires_cloudflare_pages_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_project(root)
+            config_path = root / "config.toml"
+            config_path.write_text(
+                config_path.read_text(encoding="utf-8").split("[deploy]")[0],
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(SourceError, "add a \\[deploy\\] table"):
+                deploy_pages(root)
+
+    def test_build_rejects_output_that_overlaps_project_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_project(root)
+            config_path = root / "config.toml"
+            config_path.write_text(
+                config_path.read_text(encoding="utf-8").replace(
+                    'output = "release/site"', 'output = "content"'
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(SourceError, "must not overlap paths.posts"):
+                build(root)
+            self.assertTrue((root / "content/posts").is_dir())
+
+            config_path.write_text(
+                config_path.read_text(encoding="utf-8").replace(
+                    'output = "content"', 'output = ".author-preview"'
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(
+                SourceError,
+                "must not overlap the local Author preview",
+            ):
+                build(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

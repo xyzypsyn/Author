@@ -15,13 +15,25 @@ from .authoring import (
     update_post,
 )
 from .builder import build
-from .config import load_config
+from .config import load_config, output_directory
+from .deployment import deploy_pages
 from .frontmatter import SourceError
 from .parser import parse_post
 from .workspaces import select_author_project, workspace_state_path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def clean_generated_outputs(project_root: Path) -> None:
+    config = load_config(project_root)
+    output_dir = output_directory(project_root, config)
+    preview_dir = (project_root / ".author-preview").resolve()
+    for path in (output_dir, preview_dir):
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.exists():
+            path.unlink()
 
 
 def author_main(argv: list[str] | None = None) -> int:
@@ -82,6 +94,12 @@ def author_main(argv: list[str] | None = None) -> int:
         help="remove generated site and preview output",
     )
     add_project_dir_option(clean_parser)
+
+    deploy_parser = subparsers.add_parser(
+        "deploy",
+        help="build and deploy the site to Cloudflare Pages with Wrangler",
+    )
+    add_project_dir_option(deploy_parser)
 
     list_parser = subparsers.add_parser("list", help="list posts")
     add_project_dir_option(list_parser)
@@ -183,13 +201,11 @@ def author_main(argv: list[str] | None = None) -> int:
         return 0
     if command == "clean":
         try:
-            for output_dir in (project_root / "build", project_root / ".author-preview"):
-                if output_dir.exists():
-                    shutil.rmtree(output_dir)
-        except OSError as exc:
+            clean_generated_outputs(project_root)
+        except (OSError, SourceError, ValueError) as exc:
             print(f"Author clean failed: {exc}", file=sys.stderr)
             return 1
-        print("Removed build/ and the local Author preview.")
+        print("Removed the configured build output and local Author preview.")
         return 0
     if command == "add-post":
         try:
@@ -375,6 +391,14 @@ def author_main(argv: list[str] | None = None) -> int:
             return 1
         print(f"Built {published} published post(s); skipped {drafts} draft(s).")
         return 0
+    if command == "deploy":
+        try:
+            output = deploy_pages(project_root)
+        except (SourceError, FileNotFoundError, OSError, ValueError) as exc:
+            print(f"Deploy failed: {exc}", file=sys.stderr)
+            return 1
+        print(output)
+        return 0
 
     try:
         from .webapp import run_authoring_app
@@ -487,9 +511,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "clean":
-        for output_dir in (PROJECT_ROOT / "build", PROJECT_ROOT / ".author-preview"):
-            shutil.rmtree(output_dir, ignore_errors=True)
-        print("Removed build/ and the local Author preview.")
+        try:
+            clean_generated_outputs(PROJECT_ROOT)
+        except (OSError, SourceError, ValueError) as exc:
+            print(f"Clean failed: {exc}", file=sys.stderr)
+            return 1
+        print("Removed the configured build output and local Author preview.")
         return 0
     if args.command == "author":
         from .webapp import run_authoring_app

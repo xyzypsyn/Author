@@ -29,7 +29,7 @@ templates/index.html.jinja
 static/z.css
 static/z.js
 tests/
-build/                    # generated output; deploy this directory only
+build/                    # default generated output; deploy this directory only
 ```
 
 ## Post records
@@ -136,15 +136,17 @@ every manifest entry must point to an existing file.
 3. rejects duplicate slugs and invalid or missing media references;
 4. sorts published posts by descending timestamp, then slug;
 5. renders the newest published entry open and older entries closed;
-6. copies referenced media to `build/vv/` and local CSS/JavaScript to `build/`; and
-7. writes a reproducible `build/index.html`.
+6. copies referenced media and local CSS/JavaScript to the configured output
+   directory (default `build/`); and
+7. writes a reproducible `index.html` there.
 
 The same input files must produce the same output. Build errors must identify
 the source post or asset and must not publish a partially rendered site.
 The build counts all generated files and rejects output above `build.max_files`
 in `config.toml` (20,000 by default). No individual deployed file may exceed
 26,214,400 bytes (25 MiB); the build rejects oversized generated assets before
-replacing the existing output.
+replacing the existing output. The output path is set in `config.toml` as
+`[paths].output` and defaults to `build/`.
 `python generator.py clean` removes generated output.
 
 ## Generated HTML and visual structure

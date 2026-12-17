@@ -4,6 +4,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from .config import load_config, output_directory
 from .frontmatter import SourceError
 from .limits import MAX_DEPLOYED_FILE_BYTES
 from .media import load_manifest
@@ -15,12 +16,14 @@ from .parser import (
 )
 
 def build(project_root: Path, *, include_drafts: bool = False) -> tuple[int, int]:
-    config = __import__("src.config", fromlist=["load_config"]).load_config(project_root)
+    config = load_config(project_root)
     posts_dir = project_root / config["paths"]["posts"]
     templates_dir = project_root / config["paths"]["templates"]
     static_dir = project_root / config["paths"]["static"]
-    output_dir = project_root / (
-        ".author-preview" if include_drafts else config["paths"]["output"]
+    output_dir = (
+        (project_root / ".author-preview").resolve()
+        if include_drafts
+        else output_directory(project_root, config)
     )
     media_dir = project_root / config["paths"]["media"]
     legacy_images_dir = project_root / config["paths"].get("images", "content/media/images")
