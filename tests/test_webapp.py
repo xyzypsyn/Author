@@ -406,6 +406,8 @@ branch = "main"
             self.assertEqual(build_response.headers["Location"], "/posts")
             posts_page = client.get("/posts")
             self.assertIn(b' class="post-card-actions"', posts_page.data)
+            self.assertIn(b"View post", posts_page.data)
+            self.assertIn(b"/preview/#", posts_page.data)
             self.assertIn(b' class="post-status-form"', posts_page.data)
             self.assertIn(b' class="delete-post-form"', posts_page.data)
             self.assertIn(b'data-api-action="/api/posts/', posts_page.data)
