@@ -111,10 +111,17 @@ def author_main(argv: list[str] | None = None) -> int:
         prog="author",
         description="Author and publish a local static site.",
         epilog=(
+            "Most common author commands:\n"
+            "  serve      Open the browser-based authoring app\n"
+            "  build      Build the static site\n"
+            "  deploy     Deploy to Cloudflare Pages with Wrangler\n"
+            "  list       List posts\n"
+            "  add-post   Create a post from structured YAML or text\n\n"
             "Run `author` in a terminal for the interactive command menu; "
-            "use `author --gui` to open the browser editor. "
-            "Use `author <command> --help` for command-specific options."
+            "use `author --gui` to open the browser editor.\n"
+            "Run with --help or -h for further options. See USER_GUIDE.md for details."
         ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--project-dir",
@@ -616,9 +623,10 @@ def main(argv: list[str] | None = None) -> int:
         prog="generator",
         description="Build the local static site.",
         epilog=(
-            "Run `generator <command> --help` for command-specific options. "
+            "Run with --help or -h for command-specific options. "
             "See USER_GUIDE.md for detailed setup and usage guides."
         ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("build", help="Build the local static site")
