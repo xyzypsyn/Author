@@ -41,11 +41,12 @@
         <button id="open-built-site" type="button">Build and open published site</button>
         <button id="open-draft-preview" type="button">Build and open draft preview</button>
         <p id="built-site-message" role="status" aria-live="polite"></p>
-        <form method="post" action="/build">
+        <form id="build-site-form" method="post" action="/build">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="return_to" value="/">
           <button type="submit">Build published site</button>
         </form>
+        <p id="build-site-message" role="status" aria-live="polite"></p>
       </section>
 
       <form

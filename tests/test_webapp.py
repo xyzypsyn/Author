@@ -95,6 +95,7 @@ branch = "main"
             js_response = client.get("/authoring-static/author.js")
             self.assertEqual(js_response.status_code, 200)
             self.assertIn(b"from this upload", js_response.data)
+            self.assertIn(b"/api/build", js_response.data)
             js_response.close()
             settings_script = client.get("/authoring-static/settings.js")
             self.assertEqual(settings_script.status_code, 200)
@@ -351,6 +352,23 @@ branch = "main"
 
             unauthorized_build = client.post("/build")
             self.assertEqual(unauthorized_build.status_code, 403)
+            cross_origin_build_api = client.post(
+                "/api/build",
+                headers={"Origin": "http://attacker.example"},
+            )
+            self.assertEqual(cross_origin_build_api.status_code, 403)
+            build_api_response = client.post(
+                "/api/build",
+                headers={"Origin": "http://localhost"},
+                base_url="http://localhost",
+            )
+            self.assertEqual(build_api_response.status_code, 200)
+            self.assertEqual(build_api_response.json["published"], 1)
+            self.assertEqual(build_api_response.json["drafts"], 1)
+            self.assertEqual(
+                build_api_response.json["output"],
+                str(root / "release"),
+            )
             cross_origin_build = client.post(
                 "/build",
                 data={"csrf_token": csrf_token, "return_to": "/posts"},
@@ -371,6 +389,7 @@ branch = "main"
             posts_script = client.get("/authoring-static/posts.js")
             self.assertEqual(posts_script.status_code, 200)
             self.assertIn(b"window.confirm", posts_script.data)
+            self.assertIn(b"/api/build", posts_script.data)
             self.assertNotIn(b"Stale site-local Author script", posts_script.data)
             posts_script.close()
 

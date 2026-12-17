@@ -99,6 +99,9 @@ class BuiltSitePreviewServer:
                 self.send_header("Cache-Control", "no-cache")
                 super().end_headers()
 
+            def log_request(self, code="-", size="-") -> None:
+                return
+
         server = ThreadingHTTPServer(
             ("127.0.0.1", 0),
             PreviewHandler,
@@ -380,6 +383,21 @@ def create_app(project_root: Path) -> Flask:
                 "success",
             )
         return redirect(destination)
+
+    @app.post("/api/build")
+    def build_site_api():
+        require_local_csrf()
+        try:
+            published, drafts = build(project_root)
+            output_dir = output_directory(project_root, load_config(project_root))
+        except (SourceError, OSError, UnicodeError, ValueError) as exc:
+            return jsonify(error=f"Build failed: {exc}"), 400
+        return jsonify(
+            built=True,
+            published=published,
+            drafts=drafts,
+            output=str(output_dir),
+        )
 
     @app.post("/posts/<slug>/delete")
     def delete_post_page(slug: str):

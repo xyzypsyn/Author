@@ -25,11 +25,12 @@
       {% endfor %}
       {% endwith %}
 
-      <form method="post" action="/build">
+      <form id="build-site-form" method="post" action="/build">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="return_to" value="/posts">
         <button type="submit">Build published site</button>
       </form>
+      <p id="build-site-message" role="status" aria-live="polite"></p>
 
       {% if parse_errors %}
       <section class="error-panel" role="alert" aria-labelledby="post-errors-heading">
