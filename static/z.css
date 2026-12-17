@@ -102,12 +102,15 @@ summary:focus-visible,
   gap: 0.45rem 0.8rem;
   min-height: 3.75rem;
   padding: 0.8rem 1rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--rule-strong);
   border-radius: calc(var(--radius) - 1px);
-  background: var(--surface-header);
+  background: color-mix(in srgb, LinkText 5%, var(--surface-header));
   list-style: none;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .post-entry > summary::-webkit-details-marker {
@@ -115,23 +118,25 @@ summary:focus-visible,
 }
 
 .post-entry > summary::before {
-  content: "";
+  content: "+";
   flex: 0 0 auto;
-  align-self: flex-start;
-  width: 0;
-  height: 0;
-  margin-top: 0.43rem;
-  border-top: 0.32rem solid transparent;
-  border-bottom: 0.32rem solid transparent;
-  border-left: 0.5rem solid var(--muted);
-  transform-origin: 35% 50%;
-  transition: transform 0.16s ease, border-left-color 0.15s ease;
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  place-items: center;
+  border: 1px solid LinkText;
+  border-radius: 50%;
+  color: LinkText;
+  font-size: 1.35rem;
+  font-weight: 500;
+  line-height: 1;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .post-entry > summary:hover {
-  background: var(--surface-header-hover);
-  border-color: var(--rule-strong);
-  box-shadow: 0 1px 4px color-mix(in srgb, CanvasText 10%, transparent);
+  background: color-mix(in srgb, LinkText 11%, var(--surface-header-hover));
+  border-color: LinkText;
+  box-shadow: 0 2px 8px color-mix(in srgb, CanvasText 12%, transparent);
 }
 
 .post-entry > summary:active {
@@ -139,7 +144,8 @@ summary:focus-visible,
 }
 
 .post-entry > summary:hover::before {
-  border-left-color: LinkText;
+  background: LinkText;
+  color: Canvas;
 }
 
 .post-entry[open] > summary {
@@ -150,12 +156,15 @@ summary:focus-visible,
 }
 
 .post-entry[open] > summary::before {
-  border-left-color: CanvasText;
-  transform: rotate(90deg);
+  content: "−";
+  border-color: var(--rule-strong);
+  color: CanvasText;
 }
 
 .post-entry[open] > summary:hover::before {
-  border-left-color: LinkText;
+  border-color: LinkText;
+  background: LinkText;
+  color: Canvas;
 }
 
 .post-entry > summary time {
@@ -183,26 +192,27 @@ summary:focus-visible,
 .post-entry-hint {
   flex: 0 0 auto;
   margin-left: auto;
-  padding: 0.2rem 0.55rem;
-  border: 1px solid var(--rule-strong);
+  padding: 0.3rem 0.7rem;
+  border: 1px solid LinkText;
   border-radius: 999px;
-  color: CanvasText;
-  font-size: 0.78rem;
-  font-weight: 600;
+  background: color-mix(in srgb, LinkText 10%, Canvas);
+  color: LinkText;
+  font-size: 0.82rem;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .post-entry-hint::before {
-  content: "Read journal entry";
+  content: "Open entry";
 }
 
 .post-entry[open] .post-entry-hint::before {
-  content: "Entry open · click to close";
+  content: "Close entry";
 }
 
 .post-entry > summary:hover .post-entry-hint {
-  border-color: LinkText;
-  color: LinkText;
+  background: LinkText;
+  color: Canvas;
 }
 
 .post-body {
