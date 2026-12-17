@@ -8,9 +8,17 @@
     <script src="{{ url_for('static', filename='posts.js') }}" defer></script>
   </head>
   <body>
-    <header>
-      <h1>Posts</h1>
-      <p>Browse and preview posts in {{ project_root }}.</p>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="app-header">
+      <div class="header-top">
+        <div>
+          <h1>Posts</h1>
+          <p class="header-subtitle">Browse, search, preview, and manage posts.</p>
+        </div>
+        <div class="workspace-meta" aria-label="Workspace status">
+          <span class="meta-chip">Project: <code>{{ project_root }}</code></span>
+        </div>
+      </div>
       <nav class="app-nav" aria-label="Author pages">
         <a href="/">New post</a>
         <a href="/posts" aria-current="page">Browse existing posts</a>
@@ -18,10 +26,10 @@
         <a href="/settings">Settings</a>
       </nav>
     </header>
-    <main>
+    <main id="main-content" class="narrow-main">
       {% with messages = get_flashed_messages(with_categories=true) %}
       {% for category, message in messages %}
-      <p role="{% if category == 'error' %}alert{% else %}status{% endif %}">{{ message }}</p>
+      <p class="status-banner" data-state="{% if category == 'error' %}error{% else %}success{% endif %}" role="{% if category == 'error' %}alert{% else %}status{% endif %}">{{ message }}</p>
       {% endfor %}
       {% endwith %}
 
@@ -30,7 +38,7 @@
         <input type="hidden" name="return_to" value="/posts">
         <button type="submit">Build published site</button>
       </form>
-      <p id="build-site-message" role="status" aria-live="polite"></p>
+      <p id="build-site-message" class="status-banner" role="status" aria-live="polite"></p>
 
       {% if parse_errors %}
       <section class="error-panel" role="alert" aria-labelledby="post-errors-heading">
@@ -92,7 +100,7 @@
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="confirm" value="">
               <button type="submit">Delete post</button>
-              <p class="delete-post-message" role="alert" aria-live="polite"></p>
+              <p class="delete-post-message status-banner" role="alert" aria-live="polite"></p>
             </form>
           </article>
         </li>

@@ -1,4 +1,14 @@
 (() => {
+  function setBanner(element, state, text) {
+    if (!element) return;
+    element.textContent = text;
+    if (state) {
+      element.dataset.state = state;
+    } else {
+      delete element.dataset.state;
+    }
+  }
+
   const buildSiteForm = document.querySelector("#build-site-form");
   if (buildSiteForm) {
     buildSiteForm.addEventListener("submit", async (event) => {
@@ -8,7 +18,7 @@
       const formData = new FormData();
       formData.append("csrf_token", buildSiteForm.elements.csrf_token.value);
       buildButton.disabled = true;
-      buildSiteMessage.textContent = "Building the published site…";
+      setBanner(buildSiteMessage, "busy", "Building the published site…");
 
       try {
         const response = await fetch("/api/build", {
@@ -19,11 +29,17 @@
         if (!response.ok) {
           throw new Error(result.error || "Unable to build the published site.");
         }
-        buildSiteMessage.textContent =
-          `Built ${result.published} published post(s), skipped ${result.drafts} draft(s), to ${result.output}.`;
+        setBanner(
+          buildSiteMessage,
+          "success",
+          `Built ${result.published} published post(s), skipped ${result.drafts} draft(s), to ${result.output}.`,
+        );
       } catch (error) {
-        buildSiteMessage.textContent =
-          error.message || "Unable to build the published site.";
+        setBanner(
+          buildSiteMessage,
+          "error",
+          error.message || "Unable to build the published site.",
+        );
       } finally {
         buildButton.disabled = false;
       }
@@ -64,8 +80,11 @@
         form.dataset.confirmed = "false";
         form.elements.confirm.value = "";
         deleteButton.disabled = false;
-        deleteMessage.textContent =
-          error.message || "Unable to delete the post.";
+        setBanner(
+          deleteMessage,
+          "error",
+          error.message || "Unable to delete the post.",
+        );
       }
     });
   });

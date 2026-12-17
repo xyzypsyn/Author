@@ -6,6 +6,15 @@
   const message = document.querySelector("#settings-message");
   const refreshButton = document.querySelector("#refresh-pages-projects");
 
+  function setMessage(state, text) {
+    message.textContent = text;
+    if (state) {
+      message.dataset.state = state;
+    } else {
+      delete message.dataset.state;
+    }
+  }
+
   function updateDeploymentFields() {
     pagesProject.required = pagesEnabled.checked;
     pagesBranch.required = pagesEnabled.checked;
@@ -24,7 +33,7 @@
     const data = new FormData();
     data.append("csrf_token", form.elements.csrf_token.value);
     refreshButton.disabled = true;
-    message.textContent = "Loading projects from Wrangler…";
+    setMessage("busy", "Loading projects from Wrangler…");
     try {
       const response = await fetch("/api/settings/pages-projects", {
         method: "POST",
@@ -54,9 +63,9 @@
           pagesBranch.value = selected.dataset.productionBranch;
         }
       }
-      message.textContent = `${result.projects.length} Pages project(s) loaded.`;
+      setMessage("success", `${result.projects.length} Pages project(s) loaded.`);
     } catch (error) {
-      message.textContent = error.message || "Unable to load Pages projects.";
+      setMessage("error", error.message || "Unable to load Pages projects.");
     } finally {
       refreshButton.disabled = false;
     }
@@ -69,7 +78,7 @@
 
     const saveButton = form.querySelector('button[type="submit"]');
     saveButton.disabled = true;
-    message.textContent = "Saving settings…";
+    setMessage("busy", "Saving settings…");
     try {
       const response = await fetch("/api/settings", {
         method: "PUT",
@@ -79,10 +88,12 @@
       if (!response.ok) {
         throw new Error(result.error || "Unable to save settings.");
       }
-      message.textContent =
-        "Settings saved to this site's config.toml. Changes apply to the next build or deployment.";
+      setMessage(
+        "success",
+        "Settings saved to this site's config.toml. Changes apply to the next build or deployment.",
+      );
     } catch (error) {
-      message.textContent = error.message || "Unable to save settings.";
+      setMessage("error", error.message || "Unable to save settings.");
     } finally {
       saveButton.disabled = false;
     }

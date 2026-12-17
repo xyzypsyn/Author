@@ -3,19 +3,39 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Author — {{ site_title }}</title>
+    <title>{% if editing %}Edit post — {{ site_title }}{% else %}Author — {{ site_title }}{% endif %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='author.css') }}">
     <script src="{{ url_for('static', filename='author.js') }}" defer></script>
   </head>
   <body>
-    <header>
-      <h1>{% if editing %}Edit post{% else %}Author{% endif %}</h1>
-      <p>
-        Authoring {{ site_title }}. Posts are saved locally; this tool only
-        listens on this computer.
-      </p>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="app-header">
+      <div class="header-top">
+        <div>
+          <h1>{% if editing %}Edit post{% else %}Author{% endif %}</h1>
+          <p class="header-subtitle">
+            Authoring <strong>{{ site_title }}</strong> locally. Posts build to
+            <code>{{ output_dir_display }}/index.html</code> for deployment.
+          </p>
+        </div>
+        <div class="workspace-meta" aria-label="Workspace status">
+          <span class="meta-chip" title="Project directory">
+            Project: <code>{{ project_root }}</code>
+          </span>
+          <span class="meta-chip" title="Output directory for Cloudflare Pages">
+            Output: <code id="header-output-dir">{{ output_dir_display }}/</code>
+          </span>
+          <span class="meta-chip">
+            {% if pages_deploy_configured %}
+            Wrangler: <strong>{{ pages_project_name }}</strong> ({{ pages_branch }})
+            {% else %}
+            Wrangler: <a href="/settings">Not configured</a>
+            {% endif %}
+          </span>
+        </div>
+      </div>
       <nav class="app-nav" aria-label="Author pages">
-        <a href="/">New post</a>
+        <a href="/"{% if not editing %} aria-current="page"{% endif %}>New post</a>
         <a href="/posts">Browse existing posts</a>
         <a href="/media">Media audit</a>
         <a href="/settings">Settings</a>
@@ -23,107 +43,233 @@
         <a href="{{ url_for('post_history_page', slug=edit_slug) }}">Revision history</a>
         {% endif %}
       </nav>
-      <p class="project-location">Project: <code>{{ project_root }}</code></p>
     </header>
-    <main>
+
+    <main id="main-content" class="author-main">
       {% with messages = get_flashed_messages(with_categories=true) %}
       {% for category, message in messages %}
-      <p role="{% if category == 'error' %}alert{% else %}status{% endif %}">{{ message }}</p>
+      <p class="status-banner" data-state="{% if category == 'error' %}error{% else %}success{% endif %}" role="{% if category == 'error' %}alert{% else %}status{% endif %}">{{ message }}</p>
       {% endfor %}
       {% endwith %}
 
-      <section aria-labelledby="built-site-heading">
-        <h2 id="built-site-heading">View the built site</h2>
-        <p>
-          Build the published site using the output directory in Settings and
-          open it in a separate browser window. Drafts are excluded.
-        </p>
-        <button id="open-built-site" type="button">Build and open published site</button>
-        <button id="open-draft-preview" type="button">Build and open draft preview</button>
-        <p id="built-site-message" role="status" aria-live="polite"></p>
-        <form id="build-site-form" method="post" action="/build">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input type="hidden" name="return_to" value="/">
-          <button type="submit">Build published site</button>
-        </form>
-        <p id="build-site-message" role="status" aria-live="polite"></p>
-      </section>
-
       <form
         id="post-form"
+        class="composer-layout"
         data-edit-slug="{{ edit_slug }}"
         data-initial-post="{{ initial_post|tojson|forceescape if editing else '' }}"
+        data-output-display="{{ output_dir_display }}"
+        data-index-exists="{{ 'true' if index_exists else 'false' }}"
+        data-published-count="{{ published_count }}"
+        data-draft-count="{{ draft_count }}"
+        data-output-file-count="{{ output_file_count }}"
       >
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <fieldset>
-          <legend>Post details</legend>
-          <label for="post-title">Post title <span>(optional)</span></label>
-          <input id="post-title" name="title" autocomplete="off">
 
-          <label for="post-slug">Post slug <span>(required, lowercase letters, digits, hyphens{% if editing %}; fixed when editing{% endif %})</span></label>
-          <input id="post-slug" name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" autocomplete="off"{% if editing %} readonly{% endif %}>
+        <div class="composer-main">
+          <section class="panel-card composer-title-card" aria-label="Post title">
+            <label for="post-title" class="title-field-label">
+              Post title <span>(optional)</span>
+            </label>
+            <input
+              id="post-title"
+              name="title"
+              class="title-input"
+              placeholder="Give this entry a title, or leave blank for a timestamped post"
+              autocomplete="off"
+            >
+          </section>
 
-          <label for="post-time">Date and time <span>(your local time, stored and displayed as UTC)</span></label>
-          <input id="post-time" name="datetime" type="datetime-local" step="1" required>
-          <p id="utc-time" aria-live="polite"></p>
+          <section class="panel-card" aria-labelledby="items-heading">
+            <div class="section-header">
+              <div>
+                <h2 id="items-heading">Post content</h2>
+                <p class="hint">Add and order content blocks as they should appear in <code>index.html</code>. Item titles are optional.</p>
+              </div>
+            </div>
 
-          <label for="post-status">Status</label>
-          <select id="post-status" name="status">
-            <option value="draft" selected>Draft</option>
-            <option value="published">Published</option>
-          </select>
+            <ol id="items" class="item-list" aria-label="Ordered post content"></ol>
 
-          <label for="post-summary">Summary <span>(optional)</span></label>
-          <textarea id="post-summary" name="summary" rows="2"></textarea>
-        </fieldset>
+            <div class="add-block-bar">
+              <span class="add-block-label" id="add-block-label">Add block</span>
+              <div class="add-controls" role="group" aria-labelledby="add-block-label">
+                <button type="button" data-add="text">Add text</button>
+                <button type="button" data-add="gallery">Add image gallery</button>
+                <button type="button" data-add="audio">Add audio</button>
+                <button type="button" data-add="document">Add document</button>
+                <button type="button" data-add="youtube">Add YouTube video</button>
+              </div>
+            </div>
+          </section>
+        </div>
 
-        <section aria-labelledby="items-heading">
-          <h2 id="items-heading">Post content</h2>
-          <p>Add content items in the order you want them to appear. Titles are optional.</p>
-          <div class="add-controls" aria-label="Add content item">
-            <button type="button" data-add="text">Add text</button>
-            <button type="button" data-add="gallery">Add image gallery</button>
-            <button type="button" data-add="audio">Add audio</button>
-            <button type="button" data-add="document">Add document</button>
-            <button type="button" data-add="youtube">Add YouTube video</button>
-          </div>
-          <ol id="items" aria-label="Ordered post content"></ol>
-        </section>
+        <aside class="composer-rail" aria-label="Post options and publishing">
+          <fieldset class="panel-card options-card">
+            <legend>Post options</legend>
 
-        <button id="save-button" class="primary" type="submit">{% if editing %}Save changes and build preview{% else %}Save post and build preview{% endif %}</button>
-        <p id="status-message" role="status" aria-live="polite"></p>
+            <div class="field-group">
+              <label for="post-status">Status</label>
+              <select id="post-status" name="status">
+                <option value="draft" selected>Draft (local preview only)</option>
+                <option value="published">Published (include in index.html)</option>
+              </select>
+              <p id="status-help" class="hint">
+                Drafts appear in local preview only and are excluded from <code>{{ output_dir_display }}/index.html</code>.
+              </p>
+            </div>
+
+            <div class="field-group">
+              <label for="post-slug">
+                Post slug
+                <span>({% if editing %}fixed when editing{% else %}lowercase letters, digits, hyphens{% endif %})</span>
+              </label>
+              <input
+                id="post-slug"
+                name="slug"
+                required
+                pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                autocomplete="off"
+                {% if editing %}readonly{% endif %}
+              >
+            </div>
+
+            <div class="field-group">
+              <label for="post-time">Date and time <span>(local input, stored as UTC)</span></label>
+              <input id="post-time" name="datetime" type="datetime-local" step="1" required>
+              <p id="utc-time" class="hint" aria-live="polite"></p>
+            </div>
+
+            <div class="field-group">
+              <label for="post-summary">Summary <span>(optional)</span></label>
+              <textarea id="post-summary" name="summary" rows="2" placeholder="Optional short summary shown above post blocks"></textarea>
+            </div>
+
+            <div class="save-bar">
+              <button id="save-button" class="primary full-width" type="submit">
+                {% if editing %}Save changes and build preview{% else %}Save post and build preview{% endif %}
+              </button>
+              <p class="hint keyboard-hint">Shortcut: <kbd>Ctrl</kbd>+<kbd>S</kbd> (or <kbd>⌘</kbd>+<kbd>S</kbd>)</p>
+              <p id="status-message" class="status-banner" role="status" aria-live="polite"></p>
+              {% if editing %}
+              <div class="edit-links">
+                <a href="{{ url_for('post_history_page', slug=edit_slug) }}">View revision history</a>
+                <a href="/">Start a new post</a>
+              </div>
+              {% endif %}
+            </div>
+          </fieldset>
+
+          <section class="panel-card publish-card" aria-labelledby="output-deploy-heading">
+            <h2 id="output-deploy-heading">Output directory &amp; Wrangler</h2>
+            <p class="hint">
+              Published posts compile into <code>{{ output_dir_display }}/index.html</code> and
+              <code>{{ output_dir_display }}/vv/</code> for Cloudflare Pages.
+            </p>
+
+            <div class="output-summary-box" id="output-summary-box">
+              <p id="output-status-summary" class="output-summary-text" role="status" aria-live="polite">
+                {% if index_exists %}
+                <code>{{ output_dir_display }}/index.html</code> ready — {{ published_count }} published post(s), {{ draft_count }} draft(s), {{ output_file_count }} output file(s).
+                {% else %}
+                <code>{{ output_dir_display }}/index.html</code> has not been built yet ({{ published_count }} published post(s), {{ draft_count }} draft(s)).
+                {% endif %}
+              </p>
+            </div>
+
+            <div class="rail-actions">
+              <button id="build-site-button" type="submit" form="build-site-form" class="secondary full-width">Build published site</button>
+              <div class="action-split">
+                <button id="open-built-site" type="button">Build and open published site</button>
+                <button id="open-draft-preview" type="button">Build and open draft preview</button>
+              </div>
+              <p id="build-site-message" class="status-banner" role="status" aria-live="polite"></p>
+              <p id="built-site-message" class="status-banner" role="status" aria-live="polite"></p>
+            </div>
+
+            <hr class="section-divider">
+
+            <div class="deploy-box" aria-labelledby="deploy-heading">
+              <h3 id="deploy-heading">Deploy to Cloudflare Pages</h3>
+              {% if pages_deploy_configured %}
+              <p class="hint">
+                Uploads <code>{{ output_dir_display }}/</code> via Wrangler to
+                <strong>{{ pages_project_name }}</strong> on branch
+                <strong>{{ pages_branch }}</strong>. Drafts are excluded.
+              </p>
+              <button
+                id="deploy-button"
+                type="button"
+                class="primary full-width"
+                data-project-name="{{ pages_project_name }}"
+                data-branch="{{ pages_branch }}"
+                data-output-display="{{ output_dir_display }}"
+              >Deploy to Cloudflare Pages</button>
+              {% else %}
+              <p class="hint">
+                Connect your Wrangler Pages project and production branch in
+                <a href="/settings">Settings</a> to deploy <code>{{ output_dir_display }}/</code> directly from Author.
+              </p>
+              {% endif %}
+              <p id="deploy-message" class="status-banner" role="status" aria-live="polite"></p>
+            </div>
+          </section>
+        </aside>
       </form>
 
-      <section id="preview-section" aria-labelledby="preview-heading" hidden>
-        <h2 id="preview-heading">Generated site preview</h2>
-        <p id="preview-message"></p>
-        <a id="open-preview" href="/preview/" target="_blank" rel="noopener">Open preview in a new tab</a>
+      <form id="build-site-form" method="post" action="/build" hidden>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="return_to" value="/">
+      </form>
+
+      <section id="preview-section" class="panel-card preview-section" aria-labelledby="preview-heading">
+        <div class="preview-header">
+          <div>
+            <h2 id="preview-heading">Site preview</h2>
+            <p id="preview-message" class="hint">
+              Previewing drafts and published posts. Switch to <strong>Published index.html</strong> to inspect the exact output for Wrangler.
+            </p>
+          </div>
+          <div class="preview-controls">
+            <div class="preview-mode-switch" role="group" aria-label="Preview mode">
+              <button type="button" id="preview-mode-draft" class="mode-tab" data-preview-mode="draft" aria-pressed="true">
+                Draft preview
+              </button>
+              <button type="button" id="preview-mode-published" class="mode-tab" data-preview-mode="published" aria-pressed="false">
+                Published index.html
+              </button>
+            </div>
+            <button type="button" id="refresh-preview-button">Refresh</button>
+            <a id="open-preview" class="button-link" href="/preview/" target="_blank" rel="noopener">Open in new tab</a>
+          </div>
+        </div>
         <iframe id="preview-frame" title="Generated site preview" src="/preview/"></iframe>
-        <section aria-labelledby="deploy-heading">
-          <h3 id="deploy-heading">Deploy site</h3>
-          {% if pages_deploy_configured %}
-          <p>
-            This uploads the validated published build to Cloudflare Pages
-            project <strong>{{ pages_project_name }}</strong> on branch
-            <strong>{{ pages_branch }}</strong>. Drafts are excluded.
-          </p>
-          <button
-            id="deploy-button"
-            type="button"
-            data-project-name="{{ pages_project_name }}"
-            data-branch="{{ pages_branch }}"
-          >Deploy to Cloudflare Pages</button>
-          {% else %}
-          <p>
-            To enable deployment, configure
-            <code>[deploy]</code>, <code>provider = "cloudflare_pages"</code>,
-            <code>project_name</code>, and <code>branch</code> in
-            <code>config.toml</code>.
-          </p>
-          {% endif %}
-          <p id="deploy-message" role="status" aria-live="polite"></p>
-        </section>
       </section>
     </main>
+
+    <dialog id="deploy-dialog" class="confirm-dialog" aria-labelledby="deploy-dialog-title">
+      <div class="dialog-body">
+        <h2 id="deploy-dialog-title">Deploy to Cloudflare Pages?</h2>
+        <p id="deploy-dialog-summary">
+          Author will rebuild and validate <code>{{ output_dir_display }}/index.html</code> and upload only the published output directory via Wrangler. Drafts are excluded.
+        </p>
+        <dl class="dialog-details">
+          <div>
+            <dt>Output directory</dt>
+            <dd><code id="deploy-dialog-output">{{ output_dir_display }}/</code></dd>
+          </div>
+          <div>
+            <dt>Pages project</dt>
+            <dd id="deploy-dialog-project">{{ pages_project_name }}</dd>
+          </div>
+          <div>
+            <dt>Production branch</dt>
+            <dd id="deploy-dialog-branch">{{ pages_branch }}</dd>
+          </div>
+        </dl>
+        <div class="dialog-actions">
+          <button type="button" id="deploy-cancel-button">Cancel</button>
+          <button type="button" id="deploy-confirm-button" class="primary">Confirm &amp; deploy via Wrangler</button>
+        </div>
+      </div>
+    </dialog>
   </body>
 </html>

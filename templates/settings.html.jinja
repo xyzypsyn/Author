@@ -8,19 +8,28 @@
     <script src="{{ url_for('static', filename='settings.js') }}" defer></script>
   </head>
   <body>
-    <header>
-      <h1>Settings</h1>
-      <p>Persistent settings for this Author site project.</p>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="app-header">
+      <div class="header-top">
+        <div>
+          <h1>Settings</h1>
+          <p class="header-subtitle">
+            Configure where <code>index.html</code> builds and how Wrangler deploys to Cloudflare Pages.
+          </p>
+        </div>
+        <div class="workspace-meta" aria-label="Workspace status">
+          <span class="meta-chip">Project: <code>{{ project_root }}</code></span>
+        </div>
+      </div>
       <nav class="app-nav" aria-label="Author pages">
         <a href="/">New post</a>
         <a href="/posts">Browse existing posts</a>
         <a href="/media">Media audit</a>
         <a href="/settings" aria-current="page">Settings</a>
       </nav>
-      <p class="project-location">Project: <code>{{ project_root }}</code></p>
     </header>
-    <main>
-      <form id="settings-form">
+    <main id="main-content" class="narrow-main">
+      <form id="settings-form" class="panel-card">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <fieldset>
           <legend>Build output</legend>
@@ -69,8 +78,9 @@
           >
         </fieldset>
         <button class="primary" type="submit">Save settings</button>
-        <p id="settings-message" role="status" aria-live="polite"></p>
+        <p id="settings-message" class="status-banner" role="status" aria-live="polite"></p>
       </form>
+      <p class="hint"><a href="/">Return to New post</a> to build <code>index.html</code> or deploy via Wrangler.</p>
     </main>
   </body>
 </html>

@@ -7,9 +7,17 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='author.css') }}">
   </head>
   <body>
-    <header>
-      <h1>Revision history</h1>
-      <p>Saved versions of {{ slug }} in {{ project_root }}.</p>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="app-header">
+      <div class="header-top">
+        <div>
+          <h1>Revision history</h1>
+          <p class="header-subtitle">Saved versions of <code>{{ slug }}</code>.</p>
+        </div>
+        <div class="workspace-meta" aria-label="Workspace status">
+          <span class="meta-chip">Project: <code>{{ project_root }}</code></span>
+        </div>
+      </div>
       <nav class="app-nav" aria-label="Author pages">
         <a href="{{ url_for('edit_post_page', slug=slug) }}">Edit post</a>
         <a href="/posts">Browse existing posts</a>
@@ -17,7 +25,7 @@
         <a href="/settings">Settings</a>
       </nav>
     </header>
-    <main>
+    <main id="main-content" class="narrow-main">
       <p>Restoring replaces the current post and manifest. The current state is
         saved as another revision, and media IDs are never made available again.</p>
       <ol class="post-library">

@@ -71,6 +71,11 @@ branch = "main"
             self.assertIn(b"Build and open published site", page.data)
             self.assertIn(b"Build and open draft preview", page.data)
             self.assertNotIn(b"Stale site-local Author UI", page.data)
+            self.assertIn(b"Post options", page.data)
+            self.assertIn(b"Output directory &amp; Wrangler", page.data)
+            self.assertIn(b"build/index.html", page.data)
+            self.assertIn(b"Published index.html", page.data)
+            self.assertIn(b'id="deploy-dialog"', page.data)
             self.assertIn(b"Deploy to Cloudflare Pages", page.data)
             self.assertIn(b'aria-live="polite"', page.data)
             self.assertIn(
@@ -176,6 +181,9 @@ branch = "main"
             )
 
             self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+            self.assertEqual(response.json["output_display"], "build")
+            self.assertTrue(response.json["index_exists"])
+            self.assertGreaterEqual(response.json["output_file_count"], 2)
             preview_response = client.get("/preview/")
             self.assertEqual(preview_response.status_code, 200)
             self.assertIn(
@@ -183,6 +191,10 @@ branch = "main"
                 preview_response.headers["Content-Security-Policy"],
             )
             preview_response.close()
+            published_preview_response = client.get("/published-preview/")
+            self.assertEqual(published_preview_response.status_code, 200)
+            self.assertIn(b"Purple square", published_preview_response.data)
+            published_preview_response.close()
             generated = (root / "build/index.html").read_text(encoding="utf-8")
             self.assertIn("12-16-26 17:05:14 UTC", generated)
             self.assertIn('alt="Purple square"', generated)
@@ -327,6 +339,10 @@ branch = "main"
             self.assertNotIn("working-draft", public_site)
             self.assertIn("working-draft", private_preview)
             self.assertIn("Draft preview only", private_preview)
+            published_preview_after_draft = client.get("/published-preview/")
+            self.assertEqual(published_preview_after_draft.status_code, 200)
+            self.assertNotIn(b"working-draft", published_preview_after_draft.data)
+            published_preview_after_draft.close()
 
             posts_page = client.get("/posts?q=working&status=draft")
             self.assertEqual(posts_page.status_code, 200)
@@ -347,6 +363,7 @@ branch = "main"
             self.assertEqual(settings_response.json["settings"]["output"], "release")
             refreshed_author_page = client.get("/")
             self.assertIn(b"test-journal", refreshed_author_page.data)
+            self.assertIn(b"release/index.html", refreshed_author_page.data)
             self.assertIn(b"Deploy to Cloudflare Pages", refreshed_author_page.data)
             self.assertIn(b"Build published site", refreshed_author_page.data)
 
@@ -391,7 +408,7 @@ branch = "main"
             self.assertEqual(posts_script.status_code, 200)
             self.assertIn(b"window.confirm", posts_script.data)
             self.assertIn(b"/api/build", posts_script.data)
-            self.assertIn(b"/api/posts/", posts_script.data)
+            self.assertIn(b"dataset.apiAction", posts_script.data)
             self.assertNotIn(b"Stale site-local Author script", posts_script.data)
             posts_script.close()
 

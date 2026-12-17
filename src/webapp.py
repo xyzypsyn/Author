@@ -230,6 +230,11 @@ def create_app(project_root: Path) -> Flask:
     @app.get("/")
     def authoring_page():
         token = session.setdefault("csrf_token", secrets.token_urlsafe(32))
+        try:
+            deployment = author_deployment_context()
+            summary = author_output_summary()
+        except SourceError as exc:
+            return render_template("author_error.html.jinja", message=str(exc)), 422
         return render_template(
             "author.html.jinja",
             csrf_token=token,
@@ -238,8 +243,8 @@ def create_app(project_root: Path) -> Flask:
             editing=False,
             edit_slug="",
             initial_post=None,
-            **author_deployment_context(),
-            **author_output_summary(),
+            **deployment,
+            **summary,
         )
 
     @app.get("/edit/<slug>")
@@ -247,6 +252,8 @@ def create_app(project_root: Path) -> Flask:
         token = session.setdefault("csrf_token", secrets.token_urlsafe(32))
         try:
             initial_post = get_post_editor_record(project_root, slug)
+            deployment = author_deployment_context()
+            summary = author_output_summary()
         except SourceError as exc:
             return render_template("author_error.html.jinja", message=str(exc)), 422
         return render_template(
@@ -257,8 +264,8 @@ def create_app(project_root: Path) -> Flask:
             editing=True,
             edit_slug=slug,
             initial_post=initial_post,
-            **author_deployment_context(),
-            **author_output_summary(),
+            **deployment,
+            **summary,
         )
 
     @app.get("/settings")
@@ -705,7 +712,8 @@ def create_app(project_root: Path) -> Flask:
 
         try:
             include_drafts = request.form.get("include_drafts") == "yes"
-            build(project_root, include_drafts=include_drafts)
+            published, drafts = build(project_root, include_drafts=include_drafts)
+            summary = author_output_summary()
             output_dir = (
                 preview_dir
                 if include_drafts
@@ -721,6 +729,11 @@ def create_app(project_root: Path) -> Flask:
             output=str(output_dir),
             url=url,
             drafts_included=include_drafts,
+            published=published,
+            drafts=drafts,
+            output_display=summary["output_dir_display"],
+            index_exists=summary["index_exists"],
+            output_file_count=summary["output_file_count"],
         )
 
     @app.get("/preview")

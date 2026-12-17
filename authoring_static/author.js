@@ -1,13 +1,27 @@
 (() => {
+  const MAX_FILE_BYTES = 26_214_400;
   const form = document.querySelector("#post-form");
   const itemList = document.querySelector("#items");
   const statusMessage = document.querySelector("#status-message");
   const postTitle = document.querySelector("#post-title");
   const postSlug = document.querySelector("#post-slug");
   const postTime = document.querySelector("#post-time");
+  const postStatus = document.querySelector("#post-status");
+  const statusHelp = document.querySelector("#status-help");
+  const saveButton = document.querySelector("#save-button");
+  const outputSummaryEl = document.querySelector("#output-status-summary");
+  const previewFrame = document.querySelector("#preview-frame");
+  const previewMessage = document.querySelector("#preview-message");
+  const openPreviewLink = document.querySelector("#open-preview");
+  const draftModeButton = document.querySelector("#preview-mode-draft");
+  const publishedModeButton = document.querySelector("#preview-mode-published");
+  const refreshPreviewButton = document.querySelector("#refresh-preview-button");
+
+  const outputDisplay = form.dataset.outputDisplay || "build";
   let slugWasEdited = false;
+  let isDirty = false;
   let nextItemId = 0;
-  let nextInputId = 0;
+  let activePreviewMode = "draft";
 
   const itemLabels = {
     text: "Text",
@@ -21,6 +35,87 @@
     audio: ".mp3,audio/mpeg",
     document: ".txt,.pdf,.html",
   };
+
+  function setBanner(element, state, text) {
+    if (!element) return;
+    element.textContent = text;
+    if (state) {
+      element.dataset.state = state;
+    } else {
+      delete element.dataset.state;
+    }
+  }
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return "";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function markDirty() {
+    isDirty = true;
+  }
+
+  function updateStatusControls() {
+    const isEditing = Boolean(form.dataset.editSlug);
+    const isPublished = postStatus.value === "published";
+    if (statusHelp) {
+      statusHelp.textContent = isPublished
+        ? `Published posts are written into ${outputDisplay}/index.html and included when Wrangler deploys.`
+        : `Drafts appear in local preview only and are excluded from ${outputDisplay}/index.html.`;
+    }
+    if (saveButton) {
+      if (isEditing) {
+        saveButton.textContent = isPublished
+          ? "Save changes & update index.html"
+          : "Save draft & update preview";
+      } else {
+        saveButton.textContent = isPublished
+          ? "Publish & update index.html"
+          : "Save draft & update preview";
+      }
+    }
+  }
+
+  function updateOutputSummary(summary) {
+    if (!outputSummaryEl || !summary) return;
+    const display = summary.output_display || outputDisplay;
+    const published = summary.published;
+    const drafts = summary.drafts;
+    const fileCount = summary.output_file_count;
+    const indexExists = summary.index_exists !== false;
+
+    if (
+      typeof published === "number" &&
+      typeof drafts === "number" &&
+      typeof fileCount === "number"
+    ) {
+      outputSummaryEl.textContent = indexExists
+        ? `${display}/index.html ready — ${published} published post(s), ${drafts} draft(s), ${fileCount} output file(s).`
+        : `${display}/index.html has not been built yet (${published} published post(s), ${drafts} draft(s)).`;
+    }
+  }
+
+  function setPreviewMode(mode, refresh = true) {
+    activePreviewMode = mode === "published" ? "published" : "draft";
+    const isPublished = activePreviewMode === "published";
+    if (draftModeButton) {
+      draftModeButton.setAttribute("aria-pressed", String(!isPublished));
+    }
+    if (publishedModeButton) {
+      publishedModeButton.setAttribute("aria-pressed", String(isPublished));
+    }
+    const baseUrl = isPublished ? "/published-preview/" : "/preview/";
+    const targetUrl = refresh ? `${baseUrl}?refresh=${Date.now()}` : baseUrl;
+    if (openPreviewLink) openPreviewLink.href = targetUrl;
+    if (previewFrame) previewFrame.src = targetUrl;
+    if (previewMessage) {
+      previewMessage.textContent = isPublished
+        ? `Previewing ${outputDisplay}/index.html — the exact published output uploaded by Wrangler.`
+        : `Previewing drafts and published posts. Switch to Published index.html to inspect the exact output for Wrangler.`;
+    }
+  }
 
   function localDateTimeValue(value = new Date()) {
     const local = new Date(value.getTime() - value.getTimezoneOffset() * 60_000);
@@ -51,7 +146,7 @@
   }
 
   function updateGeneratedSlug() {
-    if (slugWasEdited) return;
+    if (slugWasEdited || form.dataset.editSlug) return;
     const fromTitle = slugify(postTitle.value);
     if (fromTitle) {
       postSlug.value = fromTitle;
@@ -64,23 +159,27 @@
     }
   }
 
-  function makeButton(text, label, action) {
+  function makeButton(text, label, action, className = "") {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = text;
+    if (className) button.className = className;
     button.setAttribute("aria-label", label);
     button.addEventListener("click", action);
     return button;
   }
 
   function makeTextControl(parent, labelText, id, type = "text") {
+    const wrapper = document.createElement("div");
+    wrapper.className = "field-group";
     const label = document.createElement("label");
     label.htmlFor = id;
     label.textContent = labelText;
     const input = document.createElement("input");
     input.id = id;
     input.type = type;
-    parent.append(label, input);
+    wrapper.append(label, input);
+    parent.append(wrapper);
     return input;
   }
 
@@ -166,11 +265,26 @@
     selection.addRange(range);
   }
 
+  function safeUrlOrNull(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("\\")) return null;
+    try {
+      const parsed = new URL(trimmed, window.location.href);
+      if (["http:", "https:", "mailto:", "tel:"].includes(parsed.protocol)) {
+        return trimmed;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   function addTextEditor(parent, id) {
     const toolbar = document.createElement("div");
     toolbar.className = "editor-toolbar";
     toolbar.setAttribute("role", "group");
     toolbar.setAttribute("aria-label", "Text formatting");
+
     const editor = document.createElement("div");
     editor.id = `editor-${id}`;
     editor.className = "rich-editor";
@@ -179,6 +293,7 @@
     editor.setAttribute("aria-multiline", "true");
     editor.setAttribute("aria-label", "Text content; type or paste formatted text");
 
+    const formatButtons = [];
     for (const [command, label] of [
       ["bold", "Bold"],
       ["italic", "Italic"],
@@ -188,17 +303,112 @@
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = label;
+      button.setAttribute("aria-pressed", "false");
+      button.dataset.command = command;
       button.addEventListener("mousedown", (event) => event.preventDefault());
       button.addEventListener("click", () => {
         editor.focus();
-        document.execCommand(
-          command,
-          false,
-          command === "formatBlock" ? "pre" : undefined,
-        );
+        if (command === "formatBlock") {
+          const isPre =
+            document.queryCommandValue("formatBlock").toLowerCase() === "pre";
+          document.execCommand("formatBlock", false, isPre ? "p" : "pre");
+        } else {
+          document.execCommand(command, false, undefined);
+        }
+        syncToolbarState();
+        markDirty();
       });
       toolbar.append(button);
+      formatButtons.push(button);
     }
+
+    const linkBar = document.createElement("div");
+    linkBar.className = "link-popover";
+    linkBar.hidden = true;
+    const linkInput = document.createElement("input");
+    linkInput.type = "url";
+    linkInput.placeholder = "https://example.com";
+    linkInput.setAttribute("aria-label", "Link URL");
+    const linkApply = makeButton("Apply link", "Apply link URL", () => {
+      const safe = safeUrlOrNull(linkInput.value);
+      if (!safe) {
+        linkInput.setCustomValidity("Enter a valid http://, https://, mailto:, or tel: URL.");
+        linkInput.reportValidity();
+        return;
+      }
+      linkInput.setCustomValidity("");
+      editor.focus();
+      const selection = window.getSelection();
+      if (savedRange && selection) {
+        selection.removeAllRanges();
+        selection.addRange(savedRange);
+      }
+      if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
+        document.execCommand("createLink", false, safe);
+      } else {
+        const anchor = document.createElement("a");
+        anchor.href = safe;
+        anchor.textContent = safe;
+        const fragment = document.createDocumentFragment();
+        fragment.append(anchor);
+        insertAtSelection(editor, fragment);
+      }
+      linkBar.hidden = true;
+      linkInput.value = "";
+      savedRange = null;
+      markDirty();
+    });
+    const linkCancel = makeButton("Cancel", "Cancel link insertion", () => {
+      linkBar.hidden = true;
+      linkInput.value = "";
+      savedRange = null;
+      editor.focus();
+    });
+    linkBar.append(linkInput, linkApply, linkCancel);
+
+    let savedRange = null;
+    const linkButton = document.createElement("button");
+    linkButton.type = "button";
+    linkButton.textContent = "Link";
+    linkButton.addEventListener("mousedown", (event) => event.preventDefault());
+    linkButton.addEventListener("click", () => {
+      const selection = window.getSelection();
+      if (
+        selection &&
+        selection.rangeCount > 0 &&
+        editor.contains(selection.getRangeAt(0).commonAncestorContainer)
+      ) {
+        savedRange = selection.getRangeAt(0).cloneRange();
+      } else {
+        savedRange = null;
+      }
+      linkBar.hidden = !linkBar.hidden;
+      if (!linkBar.hidden) {
+        linkInput.focus();
+      }
+    });
+    toolbar.append(linkButton);
+
+    function syncToolbarState() {
+      const selection = window.getSelection();
+      const inEditor =
+        selection &&
+        selection.rangeCount > 0 &&
+        editor.contains(selection.anchorNode);
+      if (!inEditor) return;
+      for (const button of formatButtons) {
+        const cmd = button.dataset.command;
+        const active =
+          cmd === "formatBlock"
+            ? document.queryCommandValue("formatBlock").toLowerCase() === "pre"
+            : document.queryCommandState(cmd);
+        button.setAttribute("aria-pressed", String(Boolean(active)));
+      }
+    }
+
+    editor.addEventListener("keyup", syncToolbarState);
+    editor.addEventListener("mouseup", syncToolbarState);
+    editor.addEventListener("input", markDirty);
 
     editor.addEventListener("paste", (event) => {
       const clipboard = event.clipboardData;
@@ -219,29 +429,63 @@
           document.execCommand("insertText", false, plain);
         }
       }
+      markDirty();
     });
 
-    parent.append(toolbar, editor);
+    parent.append(toolbar, linkBar, editor);
     return editor;
   }
 
+  function revokePreviewUrls(container) {
+    container.querySelectorAll("img[data-object-url]").forEach((img) => {
+      URL.revokeObjectURL(img.dataset.objectUrl);
+    });
+  }
+
   function refreshSelectedFiles(block, fileInput, altList, altValues = []) {
+    revokePreviewUrls(altList);
     altList.replaceChildren();
     Array.from(fileInput.files || []).forEach((file, index) => {
       const row = document.createElement("li");
+      row.className = "selected-file-row";
+
+      if (block.dataset.kind === "gallery") {
+        const thumb = document.createElement("img");
+        thumb.className = "file-thumb";
+        const objectUrl = URL.createObjectURL(file);
+        thumb.src = objectUrl;
+        thumb.dataset.objectUrl = objectUrl;
+        thumb.alt = "";
+        row.append(thumb);
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "file-meta";
       const filename = document.createElement("span");
-      filename.textContent = file.name;
-      row.append(filename);
+      filename.className = "file-name";
+      const oversized = file.size > MAX_FILE_BYTES;
+      filename.textContent = `${file.name} (${formatBytes(file.size)})`;
+      meta.append(filename);
+      if (oversized) {
+        const warn = document.createElement("span");
+        warn.className = "file-warning";
+        warn.textContent = "Exceeds 25 MiB Cloudflare Pages limit.";
+        meta.append(warn);
+      }
+
       if (block.dataset.kind === "gallery") {
         const alt = document.createElement("input");
         alt.type = "text";
         alt.autocomplete = "off";
         alt.dataset.altIndex = String(index);
         alt.value = altValues[index] || "";
+        alt.placeholder = "Describe this image for screen readers";
         alt.setAttribute("aria-label", `Alt text for ${file.name} (optional)`);
+        alt.addEventListener("input", markDirty);
         const label = document.createElement("label");
         label.append("Alt text (optional) ", alt);
-        row.append(label);
+        meta.append(label);
+        row.append(meta);
         row.append(
           makeButton("Remove image", `Remove ${file.name} from this upload`, () => {
             const files = Array.from(fileInput.files || []);
@@ -255,31 +499,133 @@
             files.forEach((selectedFile) => transfer.items.add(selectedFile));
             fileInput.files = transfer.files;
             refreshSelectedFiles(block, fileInput, altList, values);
+            markDirty();
           }),
         );
+      } else {
+        row.append(meta);
       }
       altList.append(row);
     });
   }
 
-  function addItem(kind, initialItem = null) {
+  function updateItemOrderUI() {
+    const rows = Array.from(itemList.children);
+    const total = rows.length;
+    rows.forEach((row, index) => {
+      const block = row.querySelector(".item-card");
+      const kind = block.dataset.kind;
+      const badge = block.querySelector(".item-badge");
+      if (badge) {
+        badge.textContent = `${index + 1} of ${total} · ${itemLabels[kind]}`;
+      }
+      const upButton = block.querySelector('[data-action="move-up"]');
+      const downButton = block.querySelector('[data-action="move-down"]');
+      if (upButton) upButton.disabled = index === 0;
+      if (downButton) downButton.disabled = index === total - 1;
+    });
+  }
+
+  function parseYouTubePreview(raw) {
+    const value = raw.trim();
+    if (!value) return "";
+    if (/^[A-Za-z0-9_-]{11}$/.test(value)) return value;
+    try {
+      const parsed = new URL(value);
+      const host = parsed.hostname.toLowerCase();
+      if (host === "youtu.be") {
+        const candidate = parsed.pathname.replace(/^\/+/, "").split("/")[0];
+        if (/^[A-Za-z0-9_-]{11}$/.test(candidate)) return candidate;
+      }
+      if (
+        host === "youtube.com" ||
+        host === "www.youtube.com" ||
+        host === "m.youtube.com" ||
+        host === "www.youtube-nocookie.com"
+      ) {
+        const v = parsed.searchParams.get("v");
+        if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+        const segments = parsed.pathname.split("/").filter(Boolean);
+        if (
+          segments.length >= 2 &&
+          ["embed", "shorts", "live"].includes(segments[0]) &&
+          /^[A-Za-z0-9_-]{11}$/.test(segments[1])
+        ) {
+          return segments[1];
+        }
+      }
+    } catch {
+      return "";
+    }
+    return "";
+  }
+
+  function addItem(kind, initialItem = null, shouldFocus = true) {
     const id = nextItemId++;
     const row = document.createElement("li");
+    row.className = "item-row";
     const block = document.createElement("fieldset");
     block.className = "item-card";
     block.dataset.kind = kind;
+
     const legend = document.createElement("legend");
+    legend.className = "sr-only";
     legend.textContent = itemLabels[kind];
     block.append(legend);
 
-    makeTextControl(block, "Item title (optional)", `item-title-${id}`);
-    const title = block.querySelector(`#item-title-${id}`);
+    const cardHeader = document.createElement("div");
+    cardHeader.className = "item-card-header";
+    const badge = document.createElement("span");
+    badge.className = "item-badge";
+    badge.textContent = itemLabels[kind];
+
+    const actions = document.createElement("div");
+    actions.className = "item-actions";
+    const moveUpBtn = makeButton("Move up", `Move ${itemLabels[kind]} item up`, () => {
+      const previous = row.previousElementSibling;
+      if (previous) {
+        itemList.insertBefore(row, previous);
+        updateItemOrderUI();
+        markDirty();
+      }
+    });
+    moveUpBtn.dataset.action = "move-up";
+    const moveDownBtn = makeButton("Move down", `Move ${itemLabels[kind]} item down`, () => {
+      const next = row.nextElementSibling;
+      if (next) {
+        itemList.insertBefore(next, row);
+        updateItemOrderUI();
+        markDirty();
+      }
+    });
+    moveDownBtn.dataset.action = "move-down";
+    const removeBtn = makeButton(
+      "Remove",
+      `Remove ${itemLabels[kind]} item`,
+      () => {
+        revokePreviewUrls(row);
+        row.remove();
+        updateItemOrderUI();
+        markDirty();
+      },
+      "danger-ghost",
+    );
+    actions.append(moveUpBtn, moveDownBtn, removeBtn);
+    cardHeader.append(badge, actions);
+    block.append(cardHeader);
+
+    const title = makeTextControl(block, "Item title (optional)", `item-title-${id}`);
     title.dataset.role = "item-title";
+    title.placeholder = "Optional heading for this block";
+    title.addEventListener("input", markDirty);
     if (initialItem) title.value = initialItem.title || "";
+
+    let primaryFocusTarget = title;
 
     if (kind === "text") {
       const editor = addTextEditor(block, id);
       if (initialItem) editor.innerHTML = initialItem.editor_html || "";
+      primaryFocusTarget = editor;
     } else if (kind === "youtube") {
       const videoUrl = makeTextControl(
         block,
@@ -287,135 +633,281 @@
         `item-youtube-${id}`,
       );
       videoUrl.dataset.role = "youtube-url";
-      videoUrl.placeholder = "Paste the share link or 11-character video ID";
-      if (initialItem) videoUrl.value = initialItem.video_url || "";
+      videoUrl.placeholder = "Paste share link or 11-character video ID";
+      const ytPreview = document.createElement("p");
+      ytPreview.className = "hint";
+      const syncYtHint = () => {
+        const parsedId = parseYouTubePreview(videoUrl.value);
+        ytPreview.textContent = parsedId
+          ? `Video ID: ${parsedId} (embeds via youtube-nocookie.com)`
+          : "";
+      };
+      videoUrl.addEventListener("input", () => {
+        syncYtHint();
+        markDirty();
+      });
+      if (initialItem) {
+        videoUrl.value = initialItem.video_url || "";
+        syncYtHint();
+      }
+      block.append(ytPreview);
+      primaryFocusTarget = videoUrl;
     } else {
+      const dropzone = document.createElement("div");
+      dropzone.className = "file-dropzone";
+
       const fileInput = document.createElement("input");
       fileInput.id = `item-file-${id}`;
       fileInput.type = "file";
       fileInput.accept = accepts[kind];
       fileInput.multiple = kind === "gallery";
       fileInput.setAttribute("aria-label", `${itemLabels[kind]} files`);
-      block.append(fileInput);
+
+      const dropHint = document.createElement("p");
+      dropHint.className = "hint";
+      dropHint.textContent =
+        kind === "gallery"
+          ? "Choose or drop images here (JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC/HEIF, AVIF). Max 25 MiB each."
+          : kind === "audio"
+            ? "Choose or drop an MP3 audio file (max 25 MiB)."
+            : "Choose or drop a TXT, PDF, or HTML document (max 25 MiB).";
+      dropzone.append(fileInput, dropHint);
+      block.append(dropzone);
+
       const selected = document.createElement("ul");
       selected.className = "selected-files";
       selected.setAttribute("aria-label", "Selected files");
-      fileInput.addEventListener("change", () =>
-        refreshSelectedFiles(block, fileInput, selected),
-      );
+
+      let stagedFiles = [];
+      const mergeFiles = (incomingList) => {
+        const incoming = Array.from(incomingList || []);
+        if (!incoming.length) return;
+        const previousAlts = Array.from(
+          selected.querySelectorAll("[data-alt-index]"),
+          (input) => input.value,
+        );
+        if (kind === "gallery") {
+          const transfer = new DataTransfer();
+          const combined = [...stagedFiles, ...incoming];
+          combined.forEach((f) => transfer.items.add(f));
+          fileInput.files = transfer.files;
+          stagedFiles = combined;
+          refreshSelectedFiles(block, fileInput, selected, previousAlts);
+        } else {
+          const transfer = new DataTransfer();
+          transfer.items.add(incoming[0]);
+          fileInput.files = transfer.files;
+          stagedFiles = [incoming[0]];
+          refreshSelectedFiles(block, fileInput, selected);
+        }
+        markDirty();
+      };
+
+      fileInput.addEventListener("change", () => {
+        if (kind === "gallery" && stagedFiles.length) {
+          const newlyPicked = Array.from(fileInput.files || []);
+          mergeFiles(newlyPicked);
+        } else {
+          stagedFiles = Array.from(fileInput.files || []);
+          refreshSelectedFiles(block, fileInput, selected);
+          markDirty();
+        }
+      });
+
+      dropzone.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        dropzone.classList.add("is-dragover");
+      });
+      dropzone.addEventListener("dragleave", () => {
+        dropzone.classList.remove("is-dragover");
+      });
+      dropzone.addEventListener("drop", (event) => {
+        event.preventDefault();
+        dropzone.classList.remove("is-dragover");
+        if (event.dataTransfer?.files?.length) {
+          mergeFiles(event.dataTransfer.files);
+        }
+      });
+
       if (kind === "gallery") {
         const existing = document.createElement("ul");
         existing.className = "existing-files";
         existing.setAttribute("aria-label", "Existing gallery images");
         (initialItem?.media || []).forEach((media) => {
-          const row = document.createElement("li");
-          row.className = "existing-file-row";
-          row.dataset.file = media.file;
+          const existingRow = document.createElement("li");
+          existingRow.className = "existing-file-row";
+          existingRow.dataset.file = media.file;
+
+          const thumb = document.createElement("img");
+          thumb.className = "file-thumb";
+          thumb.src = `/preview/vv/${encodeURIComponent(media.file)}`;
+          thumb.alt = media.alt || "";
+
+          const meta = document.createElement("div");
+          meta.className = "file-meta";
           const filename = document.createElement("span");
+          filename.className = "file-name";
           filename.textContent = media.file;
           const alt = document.createElement("input");
           alt.type = "text";
           alt.value = media.alt || "";
           alt.setAttribute("aria-label", `Alt text for ${media.file} (optional)`);
+          alt.addEventListener("input", markDirty);
           const label = document.createElement("label");
           label.append("Alt text (optional) ", alt);
-          row.append(filename, label);
-          row.append(
-            makeButton("Remove image", `Remove ${media.file} from this gallery`, () =>
-              row.remove(),
-            ),
+          meta.append(filename, label);
+
+          existingRow.append(
+            thumb,
+            meta,
+            makeButton("Remove image", `Remove ${media.file} from this gallery`, () => {
+              existingRow.remove();
+              markDirty();
+            }),
           );
-          existing.append(row);
+          existing.append(existingRow);
         });
         block.append(existing);
       } else if (initialItem?.file) {
-        const existing = document.createElement("p");
+        const existing = document.createElement("div");
         existing.className = "existing-file";
         existing.dataset.file = initialItem.file;
-        existing.textContent = `Current file: ${initialItem.file}. Choose a file to replace it.`;
+        const text = document.createElement("p");
+        text.className = "hint";
+        text.textContent = `Current file: ${initialItem.file}. Choose a new file above to replace it.`;
+        existing.append(text);
+        if (kind === "audio") {
+          const audio = document.createElement("audio");
+          audio.controls = true;
+          audio.preload = "metadata";
+          audio.src = `/preview/vv/${encodeURIComponent(initialItem.file)}`;
+          existing.append(audio);
+        }
         block.append(existing);
       }
       block.append(selected);
+      primaryFocusTarget = fileInput;
     }
 
-    const actions = document.createElement("div");
-    actions.className = "item-actions";
-    actions.append(
-      makeButton("Move up", `Move ${itemLabels[kind]} item up`, () => {
-        const previous = row.previousElementSibling;
-        if (previous) itemList.insertBefore(row, previous);
-      }),
-      makeButton("Move down", `Move ${itemLabels[kind]} item down`, () => {
-        const next = row.nextElementSibling;
-        if (next) itemList.insertBefore(next, row);
-      }),
-      makeButton("Remove", `Remove ${itemLabels[kind]} item`, () => row.remove()),
-    );
-    block.append(actions);
     row.append(block);
     itemList.append(row);
-    title.focus();
+    updateItemOrderUI();
+    if (shouldFocus && primaryFocusTarget) {
+      primaryFocusTarget.focus();
+    }
   }
 
   document.querySelectorAll("[data-add]").forEach((button) => {
-    button.addEventListener("click", () => addItem(button.dataset.add));
+    button.addEventListener("click", () => {
+      addItem(button.dataset.add, null, true);
+      markDirty();
+    });
   });
 
-  postTitle.addEventListener("input", updateGeneratedSlug);
+  postTitle.addEventListener("input", () => {
+    updateGeneratedSlug();
+    markDirty();
+  });
   postSlug.addEventListener("input", () => {
     slugWasEdited = postSlug.value.length > 0;
     updateGeneratedSlug();
+    markDirty();
   });
   postTime.addEventListener("input", () => {
     updateUtcDisplay();
     updateGeneratedSlug();
+    markDirty();
   });
+  postStatus.addEventListener("change", () => {
+    updateStatusControls();
+    markDirty();
+  });
+  if (form.elements.summary) {
+    form.elements.summary.addEventListener("input", markDirty);
+  }
+
+  if (draftModeButton) {
+    draftModeButton.addEventListener("click", () => setPreviewMode("draft", true));
+  }
+  if (publishedModeButton) {
+    publishedModeButton.addEventListener("click", () => setPreviewMode("published", true));
+  }
+  if (refreshPreviewButton) {
+    refreshPreviewButton.addEventListener("click", () => setPreviewMode(activePreviewMode, true));
+  }
+
   const deployButton = document.querySelector("#deploy-button");
+  const deployDialog = document.querySelector("#deploy-dialog");
+  const deployConfirmButton = document.querySelector("#deploy-confirm-button");
+  const deployCancelButton = document.querySelector("#deploy-cancel-button");
+  const deployMessage = document.querySelector("#deploy-message");
+
+  async function runWranglerDeploy() {
+    if (!deployButton) return;
+    const formData = new FormData();
+    formData.append("csrf_token", form.elements.csrf_token.value);
+    deployButton.disabled = true;
+    setBanner(
+      deployMessage,
+      "busy",
+      `Building ${outputDisplay}/index.html and deploying to Cloudflare Pages via Wrangler…`,
+    );
+
+    try {
+      const response = await fetch("/api/deploy", {
+        method: "POST",
+        body: formData,
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to deploy the site.");
+      }
+      setBanner(deployMessage, "success", `Deployment complete.\n${result.output}`);
+    } catch (error) {
+      setBanner(deployMessage, "error", error.message || "Unable to deploy the site.");
+    } finally {
+      deployButton.disabled = false;
+    }
+  }
+
   if (deployButton) {
-    deployButton.addEventListener("click", async () => {
+    deployButton.addEventListener("click", () => {
       const projectName = deployButton.dataset.projectName;
       const branch = deployButton.dataset.branch;
-      if (
-        !window.confirm(
-          `Deploy the published build to Cloudflare Pages project ${projectName} on branch ${branch}? Drafts are excluded.`,
-        )
-      ) {
+      if (deployDialog && typeof deployDialog.showModal === "function") {
+        deployDialog.showModal();
         return;
       }
-
-      const deployMessage = document.querySelector("#deploy-message");
-      const formData = new FormData();
-      formData.append("csrf_token", form.elements.csrf_token.value);
-      deployButton.disabled = true;
-      deployMessage.textContent = "Building and deploying the published site…";
-
-      try {
-        const response = await fetch("/api/deploy", {
-          method: "POST",
-          body: formData,
-        });
-        const result = await response.json();
-        if (!response.ok) {
-          throw new Error(result.error || "Unable to deploy the site.");
-        }
-        deployMessage.textContent = `Deployment complete.\n${result.output}`;
-      } catch (error) {
-        deployMessage.textContent = error.message || "Unable to deploy the site.";
-      } finally {
-        deployButton.disabled = false;
+      if (
+        window.confirm(
+          `Deploy the published build in ${outputDisplay}/ to Cloudflare Pages project ${projectName} on branch ${branch}? Drafts are excluded.`,
+        )
+      ) {
+        runWranglerDeploy();
       }
     });
   }
+
+  if (deployCancelButton && deployDialog) {
+    deployCancelButton.addEventListener("click", () => deployDialog.close());
+  }
+  if (deployConfirmButton && deployDialog) {
+    deployConfirmButton.addEventListener("click", () => {
+      deployDialog.close();
+      runWranglerDeploy();
+    });
+  }
+
   const buildSiteForm = document.querySelector("#build-site-form");
+  const buildSiteButton = document.querySelector("#build-site-button");
   if (buildSiteForm) {
     buildSiteForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const buildButton = buildSiteForm.querySelector("button");
       const buildSiteMessage = document.querySelector("#build-site-message");
       const formData = new FormData();
       formData.append("csrf_token", buildSiteForm.elements.csrf_token.value);
-      buildButton.disabled = true;
-      buildSiteMessage.textContent = "Building the published site…";
+      if (buildSiteButton) buildSiteButton.disabled = true;
+      setBanner(buildSiteMessage, "busy", `Building ${outputDisplay}/index.html…`);
 
       try {
         const response = await fetch("/api/build", {
@@ -426,16 +918,27 @@
         if (!response.ok) {
           throw new Error(result.error || "Unable to build the published site.");
         }
-        buildSiteMessage.textContent =
-          `Built ${result.published} published post(s), skipped ${result.drafts} draft(s), to ${result.output}.`;
+        updateOutputSummary(result);
+        setBanner(
+          buildSiteMessage,
+          "success",
+          `Built ${result.published} published post(s), skipped ${result.drafts} draft(s), to ${result.output}.`,
+        );
+        if (activePreviewMode === "published") {
+          setPreviewMode("published", true);
+        }
       } catch (error) {
-        buildSiteMessage.textContent =
-          error.message || "Unable to build the published site.";
+        setBanner(
+          buildSiteMessage,
+          "error",
+          error.message || "Unable to build the published site.",
+        );
       } finally {
-        buildButton.disabled = false;
+        if (buildSiteButton) buildSiteButton.disabled = false;
       }
     });
   }
+
   async function buildAndOpenSite(button, includeDrafts) {
     const previewWindow = window.open("about:blank", "_blank");
     if (previewWindow) previewWindow.opener = null;
@@ -446,7 +949,7 @@
     formData.append("include_drafts", includeDrafts ? "yes" : "no");
     const siteType = includeDrafts ? "draft-inclusive preview" : "published site";
     button.disabled = true;
-    builtSiteMessage.textContent = `Building the ${siteType}…`;
+    setBanner(builtSiteMessage, "busy", `Building the ${siteType}…`);
 
     try {
       const response = await fetch("/api/built-site-preview", {
@@ -457,17 +960,24 @@
       if (!response.ok) {
         throw new Error(result.error || "Unable to build or open the site.");
       }
+      if (!includeDrafts) {
+        updateOutputSummary(result);
+      }
 
       if (previewWindow) {
         previewWindow.location.replace(result.url);
-        builtSiteMessage.textContent =
-          `Built the ${siteType} in ${result.output} and opened it in a new window.`;
+        setBanner(
+          builtSiteMessage,
+          "success",
+          `Built the ${siteType} in ${result.output} and opened it in a new window.`,
+        );
       } else {
         const link = document.createElement("a");
         link.href = result.url;
         link.target = "_blank";
         link.rel = "noopener";
         link.textContent = `Open the ${siteType}`;
+        builtSiteMessage.dataset.state = "success";
         builtSiteMessage.replaceChildren(
           document.createTextNode(
             `Built the ${siteType} in ${result.output}. Pop-ups are blocked; `,
@@ -478,12 +988,16 @@
       }
     } catch (error) {
       if (previewWindow && !previewWindow.closed) previewWindow.close();
-      builtSiteMessage.textContent =
-        error.message || "Unable to build or open the site.";
+      setBanner(
+        builtSiteMessage,
+        "error",
+        error.message || "Unable to build or open the site.",
+      );
     } finally {
       button.disabled = false;
     }
   }
+
   document
     .querySelector("#open-built-site")
     .addEventListener("click", (event) => {
@@ -494,6 +1008,7 @@
     .addEventListener("click", (event) => {
       buildAndOpenSite(event.currentTarget, true);
     });
+
   const initialPost = form.dataset.initialPost
     ? JSON.parse(form.dataset.initialPost)
     : null;
@@ -506,13 +1021,32 @@
     form.elements.summary.value = initialPost.summary || "";
     slugWasEdited = true;
     itemList.replaceChildren();
-    initialPost.items.forEach((item) => addItem(item.type, item));
+    initialPost.items.forEach((item) => addItem(item.type, item, false));
   } else {
     postTime.value = localDateTimeValue();
   }
-  if (!itemList.children.length) addItem("text");
+  if (!itemList.children.length) addItem("text", null, false);
   updateUtcDisplay();
   updateGeneratedSlug();
+  updateStatusControls();
+  isDirty = false;
+
+  window.addEventListener("beforeunload", (event) => {
+    if (!isDirty) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      if (typeof form.requestSubmit === "function") {
+        form.requestSubmit(saveButton);
+      } else {
+        saveButton.click();
+      }
+    }
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -532,7 +1066,7 @@
       if (kind === "text") {
         const html = block.querySelector(".rich-editor").innerHTML;
         if (!html.trim()) {
-          statusMessage.textContent = "Text items cannot be empty.";
+          setBanner(statusMessage, "error", "Text items cannot be empty.");
           block.querySelector(".rich-editor").focus();
           return;
         }
@@ -543,7 +1077,7 @@
       if (kind === "youtube") {
         const videoUrl = block.querySelector('[data-role="youtube-url"]').value.trim();
         if (!videoUrl) {
-          statusMessage.textContent = "Enter a YouTube video URL or ID.";
+          setBanner(statusMessage, "error", "Enter a YouTube video URL or ID.");
           block.querySelector('[data-role="youtube-url"]').focus();
           return;
         }
@@ -554,13 +1088,13 @@
       const files = Array.from(block.querySelector('input[type="file"]').files || []);
       if (kind === "gallery") {
         const media = Array.from(block.querySelectorAll(".existing-file-row")).map(
-          (row) => ({
-            file: row.dataset.file,
-            alt: row.querySelector("input").value,
+          (existingRow) => ({
+            file: existingRow.dataset.file,
+            alt: existingRow.querySelector("input").value,
           }),
         );
         if (!files.length && !media.length) {
-          statusMessage.textContent = "Choose or keep at least one gallery image.";
+          setBanner(statusMessage, "error", "Choose or keep at least one gallery image.");
           block.querySelector('input[type="file"]').focus();
           return;
         }
@@ -579,7 +1113,7 @@
       }
       const existing = block.querySelector(".existing-file");
       if (!files.length && !existing) {
-        statusMessage.textContent = `Choose a file for each ${itemLabels[kind]} item.`;
+        setBanner(statusMessage, "error", `Choose a file for each ${itemLabels[kind]} item.`);
         block.querySelector('input[type="file"]').focus();
         return;
       }
@@ -593,7 +1127,7 @@
     }
 
     if (!items.length) {
-      statusMessage.textContent = "Add at least one content item.";
+      setBanner(statusMessage, "error", "Add at least one content item.");
       return;
     }
 
@@ -609,17 +1143,22 @@
         items,
       }),
     );
-    const saveButton = document.querySelector("#save-button");
     saveButton.disabled = true;
-    statusMessage.textContent = "Saving post and building the site…";
+    setBanner(
+      statusMessage,
+      "busy",
+      form.elements.status.value === "published"
+        ? `Saving post and updating ${outputDisplay}/index.html…`
+        : "Saving draft and refreshing local preview…",
+    );
 
     try {
       const editingSlug = form.dataset.editSlug;
       const response = await fetch(
         editingSlug ? `/api/posts/${encodeURIComponent(editingSlug)}` : "/api/posts",
         {
-        method: editingSlug ? "PUT" : "POST",
-        body: formData,
+          method: editingSlug ? "PUT" : "POST",
+          body: formData,
         },
       );
       const result = await response.json();
@@ -627,38 +1166,38 @@
         throw new Error(result.error || result.build_error || "Unable to save post.");
       }
       if (result.revision) form.dataset.revision = result.revision;
+      isDirty = false;
 
       if (result.build_error) {
-        statusMessage.textContent =
-          `Post saved to ${result.post}, but the site build failed: ${result.build_error}`;
+        setBanner(
+          statusMessage,
+          "error",
+          `Post saved to ${result.post}, but the site build failed: ${result.build_error}`,
+        );
         return;
       }
       if (result.preview_error) {
-        statusMessage.textContent =
-          `Post saved and deployable site built, but the draft-inclusive preview failed: ${result.preview_error}`;
+        setBanner(
+          statusMessage,
+          "error",
+          `Post saved and deployable site built, but the draft-inclusive preview failed: ${result.preview_error}`,
+        );
         return;
       }
-      statusMessage.textContent =
-        `Saved ${result.post}. Build contains ${result.published} published post(s) and ${result.drafts} draft(s).`;
 
-      const preview = document.querySelector("#preview-section");
-      preview.hidden = false;
-      const previewUrl = `/preview/?refresh=${Date.now()}`;
-      document.querySelector("#open-preview").href = previewUrl;
-      document.querySelector("#preview-frame").src = previewUrl;
-      document.querySelector("#preview-message").textContent =
-        result.drafts > 0 &&
-        form.elements.status.value === "draft"
-          ? "Drafts appear in this local preview only; they are not included in build/ for deployment."
-          : "This local preview is below. Only published posts are included in build/ for deployment.";
-      preview.scrollIntoView({
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-        block: "start",
-      });
+      updateOutputSummary(result);
+      const savedPublished = form.elements.status.value === "published";
+      setBanner(
+        statusMessage,
+        "success",
+        savedPublished
+          ? `Saved ${result.post} and updated ${result.output_display || outputDisplay}/index.html (${result.published} published, ${result.drafts} draft(s)).`
+          : `Saved draft ${result.post} to local preview (${result.published} published in ${result.output_display || outputDisplay}/index.html, ${result.drafts} draft(s)).`,
+      );
+
+      setPreviewMode(savedPublished ? "published" : "draft", true);
     } catch (error) {
-      statusMessage.textContent = error.message || "Unable to save post.";
+      setBanner(statusMessage, "error", error.message || "Unable to save post.");
     } finally {
       saveButton.disabled = false;
     }
