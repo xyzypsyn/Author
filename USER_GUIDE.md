@@ -187,10 +187,11 @@ rebuilds the whole static output on save; this project renders all entries into
 one `index.html`, so a full rebuild keeps ordering and media references
 consistent.
 
-On the Author page, **Build and open site** rebuilds the published output
-directory configured in Settings and opens `index.html` in a new browser
-window. It uses a Python HTTP server bound to `127.0.0.1`; the preview is
-available only while Author is running, and drafts are excluded.
+On the Author page, **Build and open published site** rebuilds the configured
+output directory and opens `index.html` in a new browser window. It uses a
+Python HTTP server bound to `127.0.0.1`; drafts are excluded.
+**Build and open draft preview** instead includes drafts in `.author-preview`.
+That preview is also served only on `127.0.0.1` and is never deployed.
 Use **Build published site** when you want to rebuild without opening a
 browser. It is available on both the Author and Browse existing posts pages;
 building never deploys automatically.

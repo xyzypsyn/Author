@@ -153,8 +153,14 @@ def create_app(project_root: Path) -> Flask:
 
     def require_local_csrf() -> None:
         origin = request.headers.get("Origin")
-        if origin and urlsplit(origin).netloc != request.host:
-            abort(403)
+        if origin:
+            origin_url = urlsplit(origin)
+            if (
+                origin_url.netloc != request.host
+                or origin_url.scheme != request.scheme
+            ):
+                abort(403)
+            return
 
         expected_token = session.get("csrf_token", "")
         supplied_token = request.form.get("csrf_token", "")
@@ -621,24 +627,27 @@ def create_app(project_root: Path) -> Flask:
 
     @app.post("/api/built-site-preview")
     def open_built_site_preview():
-        origin = request.headers.get("Origin")
-        if origin and urlsplit(origin).netloc != request.host:
-            abort(403)
-
-        expected_token = session.get("csrf_token", "")
-        supplied_token = request.form.get("csrf_token", "")
-        if not expected_token or not hmac.compare_digest(expected_token, supplied_token):
-            abort(403)
+        require_local_csrf()
 
         try:
-            build(project_root)
-            output_dir = output_directory(project_root, load_config(project_root))
+            include_drafts = request.form.get("include_drafts") == "yes"
+            build(project_root, include_drafts=include_drafts)
+            output_dir = (
+                preview_dir
+                if include_drafts
+                else output_directory(project_root, load_config(project_root))
+            )
             if not (output_dir / "index.html").is_file():
                 raise SourceError(f"{output_dir}: build did not create index.html")
             url = built_site_preview.open(output_dir)
         except (SourceError, OSError, UnicodeError, ValueError, RuntimeError) as exc:
             return jsonify(error=f"Unable to build or open the site: {exc}"), 400
-        return jsonify(opened=True, output=str(output_dir), url=url)
+        return jsonify(
+            opened=True,
+            output=str(output_dir),
+            url=url,
+            drafts_included=include_drafts,
+        )
 
     @app.get("/preview")
     def preview_redirect():

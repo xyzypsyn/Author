@@ -68,7 +68,8 @@ branch = "main"
             self.assertIn(b"Add image gallery", page.data)
             self.assertIn(b"Add YouTube video", page.data)
             self.assertIn(b"Build published site", page.data)
-            self.assertIn(b"Build and open site", page.data)
+            self.assertIn(b"Build and open published site", page.data)
+            self.assertIn(b"Build and open draft preview", page.data)
             self.assertNotIn(b"Stale site-local Author UI", page.data)
             self.assertIn(b"Deploy to Cloudflare Pages", page.data)
             self.assertIn(b'aria-live="polite"', page.data)
@@ -350,9 +351,17 @@ branch = "main"
 
             unauthorized_build = client.post("/build")
             self.assertEqual(unauthorized_build.status_code, 403)
-            build_response = client.post(
+            cross_origin_build = client.post(
                 "/build",
                 data={"csrf_token": csrf_token, "return_to": "/posts"},
+                headers={"Origin": "http://attacker.example"},
+            )
+            self.assertEqual(cross_origin_build.status_code, 403)
+            build_response = client.post(
+                "/build",
+                data={"return_to": "/posts"},
+                headers={"Origin": "http://localhost"},
+                base_url="http://localhost",
             )
             self.assertEqual(build_response.status_code, 302)
             self.assertEqual(build_response.headers["Location"], "/posts")
@@ -363,6 +372,7 @@ branch = "main"
             self.assertEqual(posts_script.status_code, 200)
             self.assertIn(b"window.confirm", posts_script.data)
             self.assertNotIn(b"Stale site-local Author script", posts_script.data)
+            posts_script.close()
 
             unauthorized_preview = client.post("/api/built-site-preview")
             self.assertEqual(unauthorized_preview.status_code, 403)
@@ -379,6 +389,7 @@ branch = "main"
                 built_site_response.json["output"],
                 str(root / "release"),
             )
+            self.assertFalse(built_site_response.json["drafts_included"])
             self.assertTrue(built_site_response.json["url"].endswith("/index.html"))
             self.addCleanup(app.extensions["author_built_site_preview"].stop)
             with urlopen(built_site_response.json["url"], timeout=5) as response:
@@ -390,6 +401,20 @@ branch = "main"
                     response.headers["X-Content-Type-Options"],
                     "nosniff",
                 )
+            draft_preview_response = client.post(
+                "/api/built-site-preview",
+                data={"include_drafts": "yes"},
+                headers={"Origin": "http://localhost"},
+            )
+            self.assertEqual(draft_preview_response.status_code, 200)
+            self.assertTrue(draft_preview_response.json["drafts_included"])
+            self.assertEqual(
+                draft_preview_response.json["output"],
+                str(root / ".author-preview"),
+            )
+            with urlopen(draft_preview_response.json["url"], timeout=5) as response:
+                draft_preview = response.read().decode("utf-8")
+                self.assertIn("working-draft", draft_preview)
 
             unconfirmed_delete = client.post(
                 "/posts/working-draft/delete",

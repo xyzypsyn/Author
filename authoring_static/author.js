@@ -406,55 +406,64 @@
       }
     });
   }
-  const openBuiltSiteButton = document.querySelector("#open-built-site");
-  if (openBuiltSiteButton) {
-    openBuiltSiteButton.addEventListener("click", async () => {
-      const previewWindow = window.open("about:blank", "_blank");
-      if (previewWindow) previewWindow.opener = null;
+  async function buildAndOpenSite(button, includeDrafts) {
+    const previewWindow = window.open("about:blank", "_blank");
+    if (previewWindow) previewWindow.opener = null;
 
-      const builtSiteMessage = document.querySelector("#built-site-message");
-      const formData = new FormData();
-      formData.append("csrf_token", form.elements.csrf_token.value);
-      openBuiltSiteButton.disabled = true;
-      builtSiteMessage.textContent = "Building the published site…";
+    const builtSiteMessage = document.querySelector("#built-site-message");
+    const formData = new FormData();
+    formData.append("csrf_token", form.elements.csrf_token.value);
+    formData.append("include_drafts", includeDrafts ? "yes" : "no");
+    const siteType = includeDrafts ? "draft-inclusive preview" : "published site";
+    button.disabled = true;
+    builtSiteMessage.textContent = `Building the ${siteType}…`;
 
-      try {
-        const response = await fetch("/api/built-site-preview", {
-          method: "POST",
-          body: formData,
-        });
-        const result = await response.json();
-        if (!response.ok) {
-          throw new Error(result.error || "Unable to build or open the site.");
-        }
-
-        if (previewWindow) {
-          previewWindow.location.replace(result.url);
-          builtSiteMessage.textContent =
-            `Built the site in ${result.output} and opened it in a new window.`;
-        } else {
-          const link = document.createElement("a");
-          link.href = result.url;
-          link.target = "_blank";
-          link.rel = "noopener";
-          link.textContent = "Open the built site";
-          builtSiteMessage.replaceChildren(
-            document.createTextNode(
-              `Built the site in ${result.output}. Pop-ups are blocked; `,
-            ),
-            link,
-            document.createTextNode("."),
-          );
-        }
-      } catch (error) {
-        if (previewWindow && !previewWindow.closed) previewWindow.close();
-        builtSiteMessage.textContent =
-          error.message || "Unable to build or open the site.";
-      } finally {
-        openBuiltSiteButton.disabled = false;
+    try {
+      const response = await fetch("/api/built-site-preview", {
+        method: "POST",
+        body: formData,
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to build or open the site.");
       }
-    });
+
+      if (previewWindow) {
+        previewWindow.location.replace(result.url);
+        builtSiteMessage.textContent =
+          `Built the ${siteType} in ${result.output} and opened it in a new window.`;
+      } else {
+        const link = document.createElement("a");
+        link.href = result.url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = `Open the ${siteType}`;
+        builtSiteMessage.replaceChildren(
+          document.createTextNode(
+            `Built the ${siteType} in ${result.output}. Pop-ups are blocked; `,
+          ),
+          link,
+          document.createTextNode("."),
+        );
+      }
+    } catch (error) {
+      if (previewWindow && !previewWindow.closed) previewWindow.close();
+      builtSiteMessage.textContent =
+        error.message || "Unable to build or open the site.";
+    } finally {
+      button.disabled = false;
+    }
   }
+  document
+    .querySelector("#open-built-site")
+    .addEventListener("click", (event) => {
+      buildAndOpenSite(event.currentTarget, false);
+    });
+  document
+    .querySelector("#open-draft-preview")
+    .addEventListener("click", (event) => {
+      buildAndOpenSite(event.currentTarget, true);
+    });
   const initialPost = form.dataset.initialPost
     ? JSON.parse(form.dataset.initialPost)
     : null;

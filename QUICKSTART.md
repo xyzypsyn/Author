@@ -99,9 +99,10 @@ destination in the site's `config.toml` under `[paths].output`. Author never
 deploys just because you saved or previewed.
 
 To view the deployable site in its own browser window, click **Build and open
-site** in Author. It rebuilds the published output, serves the configured
-directory using a loopback-only Python HTTP server, and stops being available
-when Author closes. Drafts are not included.
+published site** in Author. It rebuilds the configured output and serves it
+with a loopback-only Python HTTP server. To view drafts in a separate window,
+use **Build and open draft preview**; drafts remain out of the deployable
+output.
 Use **Build published site** to rebuild without opening another window.
 
 Open **Settings** in the browser to choose the build output directory and,
