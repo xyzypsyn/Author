@@ -351,6 +351,7 @@ branch = "main"
             posts_page = client.get("/posts?q=working&status=draft")
             self.assertEqual(posts_page.status_code, 200)
             self.assertIn(b"Working draft", posts_page.data)
+            self.assertIn(b"Not public yet.", posts_page.data)
             self.assertNotIn(b"Unlisted test clip", posts_page.data)
 
             settings_response = client.put(
@@ -422,7 +423,9 @@ branch = "main"
             posts_page = client.get("/posts")
             self.assertIn(b' class="post-card-actions"', posts_page.data)
             self.assertIn(b"View post", posts_page.data)
-            self.assertIn(b"/preview/#", posts_page.data)
+            self.assertIn(b'class="post-view-toggle"', posts_page.data)
+            self.assertIn(b'aria-expanded="false"', posts_page.data)
+            self.assertIn(b'class="inline-post-preview"', posts_page.data)
             self.assertIn(b' class="post-status-form"', posts_page.data)
             self.assertIn(b' class="delete-post-form"', posts_page.data)
             self.assertIn(b'data-api-action="/api/posts/', posts_page.data)

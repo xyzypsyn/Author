@@ -1,0 +1,51 @@
+<div class="post-body">
+  {% if post.summary %}
+  <p class="post-summary">{{ post.summary }}</p>
+  {% endif %}
+  {% for item in post.subitems %}
+  <section class="subitem subitem--{{ item.kind }}">
+    {% if item.title %}
+    <h2 class="subitem-title">{{ item.title }}</h2>
+    {% endif %}
+    {% if item.kind == "text" %}
+    <div class="text-content">{{ item.text_html | safe }}</div>
+    {% elif item.kind == "gallery" %}
+    <div class="img-row" role="group" aria-label="{{ item.title or 'Image gallery' }}">
+      {% for image in item.media %}
+      <div class="img-row-item">
+        {% if enable_lightbox %}
+        <button class="img-trigger" type="button" aria-label="View image {{ loop.index }}{% if image.alt %}: {{ image.alt }}{% endif %}" aria-haspopup="dialog">
+          <img src="{{ media_prefix }}{{ image.filename }}" alt="{{ image.alt or ('Image ' ~ loop.index) }}" loading="lazy">
+        </button>
+        {% else %}
+        <img src="{{ media_prefix }}{{ image.filename }}" alt="{{ image.alt or ('Image ' ~ loop.index) }}" loading="lazy">
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% elif item.kind == "audio" %}
+    <audio controls preload="metadata">
+      <source src="{{ media_prefix }}{{ item.filename }}" type="audio/mpeg">
+      Your browser does not support audio playback.
+    </audio>
+    <a class="download-link" href="{{ media_prefix }}{{ item.filename }}" download>Download audio</a>
+    {% elif item.kind == "youtube" %}
+    <div class="youtube-embed">
+      <iframe
+        src="https://www.youtube-nocookie.com/embed/{{ item.youtube_id }}"
+        title="{{ item.title or 'YouTube video' }}"
+        loading="lazy"
+        referrerpolicy="strict-origin-when-cross-origin"
+        allow="encrypted-media; picture-in-picture; fullscreen"
+        allowfullscreen></iframe>
+    </div>
+    {% elif item.kind == "document" %}
+      {% if item.filename.endswith(".html") or item.filename.endswith(".txt") %}
+    <div class="document-content">{{ item.text_html | safe }}</div>
+      {% else %}
+    <a class="download-link" href="{{ media_prefix }}{{ item.filename }}" target="_blank" rel="noopener">Open document</a>
+      {% endif %}
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>

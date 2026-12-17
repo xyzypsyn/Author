@@ -46,6 +46,17 @@
     });
   }
 
+  document.querySelectorAll(".post-view-toggle").forEach((button) => {
+    button.addEventListener("click", () => {
+      const preview = document.getElementById(button.getAttribute("aria-controls"));
+      if (!preview) return;
+      const opening = preview.hidden;
+      preview.hidden = !opening;
+      button.setAttribute("aria-expanded", String(opening));
+      button.textContent = opening ? "Hide post" : "View post";
+    });
+  });
+
   document.querySelectorAll(".post-status-form").forEach((form) => {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();

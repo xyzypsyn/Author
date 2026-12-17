@@ -4,6 +4,7 @@ import secrets
 import tempfile
 import threading
 import webbrowser
+from dataclasses import replace
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -39,7 +40,7 @@ from .deployment import deploy_pages, list_pages_projects
 from .frontmatter import SourceError
 from .image_import import normalize_image
 from .limits import MAX_DEPLOYED_FILE_BYTES
-from .parser import parse_post
+from .parser import parse_post, render_document_html, render_markdown
 from .site_settings import project_settings, save_project_settings, save_site_dark_mode
 from .workspaces import APPLICATION_ROOT
 from .youtube import extract_youtube_video_id
@@ -140,6 +141,9 @@ def create_app(project_root: Path) -> Flask:
     site_title = project_config.get("site", {}).get("title", "Journal")
     posts_dir = project_root / project_config.get("paths", {}).get(
         "posts", "content/posts"
+    )
+    media_dir = project_root / project_config.get("paths", {}).get(
+        "media", "content/media/vv"
     )
 
     def author_deployment_context() -> dict[str, object]:
@@ -425,7 +429,23 @@ def create_app(project_root: Path) -> Flask:
         parse_errors = []
         for source in sorted(posts_dir.glob("*.txt")):
             try:
-                posts.append(parse_post(source))
+                post = parse_post(source)
+                subitems = []
+                for item in post.subitems:
+                    if item.kind == "document" and item.filename.lower().endswith(".html"):
+                        item = replace(
+                            item,
+                            text_html=render_document_html(media_dir / item.filename),
+                        )
+                    elif item.kind == "document" and item.filename.lower().endswith(".txt"):
+                        item = replace(
+                            item,
+                            text_html=render_markdown(
+                                (media_dir / item.filename).read_text(encoding="utf-8")
+                            ),
+                        )
+                    subitems.append(item)
+                posts.append(replace(post, subitems=tuple(subitems)))
             except (SourceError, OSError, UnicodeError) as exc:
                 parse_errors.append(str(exc))
 
@@ -450,6 +470,7 @@ def create_app(project_root: Path) -> Flask:
             parse_errors=parse_errors,
             project_root=project_root,
             csrf_token=token,
+            media_prefix="/preview/vv/",
         )
 
     @app.post("/build")
@@ -840,6 +861,12 @@ def create_app(project_root: Path) -> Flask:
 
     @app.get("/preview/<path:filename>")
     def preview_asset(filename: str):
+        asset = preview_dir / filename
+        if not asset.is_file():
+            try:
+                build(project_root, include_drafts=True)
+            except (SourceError, OSError, UnicodeError) as exc:
+                return render_template("author_error.html.jinja", message=str(exc)), 422
         return send_from_directory(preview_dir, filename)
 
     @app.get("/published-preview")
