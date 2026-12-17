@@ -96,7 +96,7 @@ and generated output lean; each published asset and any generated page counts
 toward that limit. The build rejects output over the configurable
 `build.max_files` limit (20,000 by default); leave headroom for platform
 requirements when setting a lower operational target. No deployed file may
-exceed 24,000,000 bytes (24 MB); the build rejects an oversized output file.
+exceed 26,214,400 bytes (25 MiB); the build rejects an oversized output file.
 
 ## Author app
 
@@ -124,13 +124,18 @@ gallery, and a local preview that includes drafts. Plain-text
 `[code]...[/code]` blocks are preserved as code; pasted HTML is sanitized.
 Drafts appear in the Author preview with a warning but are excluded from
 `build/`, the directory used for deployment.
-Use **Browse existing posts** to search and preview prior entries. Existing
-posts are not editable in the GUI yet.
+Use **Browse existing posts** to search, preview, and edit entries. Editing
+preserves each post slug and existing media IDs; a successful edit saves a
+recoverable source and manifest snapshot under `.author-history/`. Open
+**Revision history** from an edit form to restore an earlier version. **Media
+audit** reports unregistered, missing, unreferenced, and misowned media without
+deleting anything.
 
 JPEG, PNG, WebP, and GIF are imported as-is. BMP, TIFF, HEIC/HEIF, and AVIF
 images are converted to WebP. Multi-frame images in formats being converted
 are rejected rather than silently dropping frames. Each upload is limited to
-24,000,000 bytes; the resulting deployment is also checked by the build.
+26,214,400 bytes (25 MiB); the resulting deployment is also checked by the
+build.
 YouTube links are embedded using `youtube-nocookie.com`; video upload and
 visibility are managed separately in YouTube.
 
@@ -140,12 +145,34 @@ Flask, Pillow, and pillow-heif in addition to the generator libraries.
 ## Authoring API
 
 The structured post record and media manifest are the source of truth. The
-local app calls `src.authoring.create_post()` to allocate IDs without reuse and
-update the post and manifest. It uses the same builder for the deployable
-`build/` output and a separate draft-inclusive `.author-preview/`, rather than
-maintaining a second site renderer. Human-readable dates are displayed as
-`MM-DD-YY HH:MM:SS UTC`; post IDs and filenames retain full ISO dates to avoid
-ambiguity.
+local app calls `src.authoring.create_post()` and `src.authoring.update_post()`
+to allocate IDs without reuse and update posts and the manifest. It uses the
+same builder for the deployable `build/` output and a separate draft-inclusive
+`.author-preview/`, rather than maintaining a second site renderer.
+Human-readable dates are displayed as `MM-DD-YY HH:MM:SS UTC`; post IDs and
+filenames retain full ISO dates to avoid ambiguity.
+
+The CLI can export and edit complete structured records. Exported YAML contains
+the post metadata and ordered items; existing assets use `file` references, and
+new assets can use `path` values relative to the YAML file:
+
+```bash
+.venv/bin/author list
+.venv/bin/author export my-post --output my-post.yaml
+.venv/bin/author edit my-post --file my-post.yaml
+.venv/bin/author history my-post
+.venv/bin/author restore my-post REVISION_ID --yes
+.venv/bin/author media-audit
+.venv/bin/author add-post --file another-post.yaml
+.venv/bin/author preview
+```
+
+Keep the exported `_revision` field in the YAML; edits based on a stale export
+are rejected. Restoring also snapshots the current state and retains newer
+registered assets in the manifest, so newly imported media remains registered
+and IDs are never reused. Edits and restores retain the slug and never delete
+media files. Permanent post/media deletion and Cloudflare deployment are
+separate operations and are not part of the current editing workflow.
 
 The site title is configured in `[site]` in `config.toml`. Optional `email` and
 `phone` values add mail and call links to the header; leave them unset if the
@@ -158,6 +185,7 @@ site should not publish contact details.
 .venv/bin/python generator.py clean
 .venv/bin/python generator.py add-post --title "New entry" --slug new-entry --text "Entry text."
 .venv/bin/author
+.venv/bin/author --help
 ```
 
 The generated site is still deployed from `build/`; the authoring app is a

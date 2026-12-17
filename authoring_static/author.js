@@ -59,8 +59,8 @@
     }
     if (postTime.value) {
       postSlug.value = `entry-${timestampFromLocal(postTime.value)
-        .replace(/\D/g, "")
-        .slice(0, 14)}`;
+        .slice(0, 19)
+        .replace(/[T:]/g, "-")}`;
     }
   }
 
@@ -246,7 +246,7 @@
     });
   }
 
-  function addItem(kind) {
+  function addItem(kind, initialItem = null) {
     const id = nextItemId++;
     const row = document.createElement("li");
     const block = document.createElement("fieldset");
@@ -259,9 +259,11 @@
     makeTextControl(block, "Item title (optional)", `item-title-${id}`);
     const title = block.querySelector(`#item-title-${id}`);
     title.dataset.role = "item-title";
+    if (initialItem) title.value = initialItem.title || "";
 
     if (kind === "text") {
-      addTextEditor(block, id);
+      const editor = addTextEditor(block, id);
+      if (initialItem) editor.innerHTML = initialItem.editor_html || "";
     } else if (kind === "youtube") {
       const videoUrl = makeTextControl(
         block,
@@ -270,6 +272,7 @@
       );
       videoUrl.dataset.role = "youtube-url";
       videoUrl.placeholder = "Paste the share link or 11-character video ID";
+      if (initialItem) videoUrl.value = initialItem.video_url || "";
     } else {
       const fileInput = document.createElement("input");
       fileInput.id = `item-file-${id}`;
@@ -284,6 +287,38 @@
       fileInput.addEventListener("change", () =>
         refreshSelectedFiles(block, fileInput, selected),
       );
+      if (kind === "gallery") {
+        const existing = document.createElement("ul");
+        existing.className = "existing-files";
+        existing.setAttribute("aria-label", "Existing gallery images");
+        (initialItem?.media || []).forEach((media) => {
+          const row = document.createElement("li");
+          row.className = "existing-file-row";
+          row.dataset.file = media.file;
+          const filename = document.createElement("span");
+          filename.textContent = media.file;
+          const alt = document.createElement("input");
+          alt.type = "text";
+          alt.value = media.alt || "";
+          alt.setAttribute("aria-label", `Alt text for ${media.file} (optional)`);
+          const label = document.createElement("label");
+          label.append("Alt text (optional) ", alt);
+          row.append(filename, label);
+          row.append(
+            makeButton("Remove image", `Remove ${media.file} from this gallery`, () =>
+              row.remove(),
+            ),
+          );
+          existing.append(row);
+        });
+        block.append(existing);
+      } else if (initialItem?.file) {
+        const existing = document.createElement("p");
+        existing.className = "existing-file";
+        existing.dataset.file = initialItem.file;
+        existing.textContent = `Current file: ${initialItem.file}. Choose a file to replace it.`;
+        block.append(existing);
+      }
       block.append(selected);
     }
 
@@ -319,10 +354,25 @@
     updateUtcDisplay();
     updateGeneratedSlug();
   });
-  postTime.value = localDateTimeValue();
+  const initialPost = form.dataset.initialPost
+    ? JSON.parse(form.dataset.initialPost)
+    : null;
+  if (initialPost) {
+    form.dataset.revision = initialPost._revision;
+    postTitle.value = initialPost.title || "";
+    postSlug.value = initialPost.slug;
+    postTime.value = localDateTimeValue(new Date(initialPost.timestamp));
+    form.elements.status.value = initialPost.status;
+    form.elements.summary.value = initialPost.summary || "";
+    slugWasEdited = true;
+    itemList.replaceChildren();
+    initialPost.items.forEach((item) => addItem(item.type, item));
+  } else {
+    postTime.value = localDateTimeValue();
+  }
+  if (!itemList.children.length) addItem("text");
   updateUtcDisplay();
   updateGeneratedSlug();
-  addItem("text");
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -362,26 +412,43 @@
       }
 
       const files = Array.from(block.querySelector('input[type="file"]').files || []);
-      if (!files.length) {
+      if (kind === "gallery") {
+        const media = Array.from(block.querySelectorAll(".existing-file-row")).map(
+          (row) => ({
+            file: row.dataset.file,
+            alt: row.querySelector("input").value,
+          }),
+        );
+        if (!files.length && !media.length) {
+          statusMessage.textContent = "Choose or keep at least one gallery image.";
+          block.querySelector('input[type="file"]').focus();
+          return;
+        }
+        files.forEach((file, index) => {
+          const key = `asset-${fileIndex++}`;
+          formData.append(key, file, file.name);
+          media.push({
+            file_key: key,
+            alt:
+              block.querySelectorAll(".selected-files [data-alt-index]")[index]
+                ?.value || "",
+          });
+        });
+        items.push({ type: kind, title, media });
+        continue;
+      }
+      const existing = block.querySelector(".existing-file");
+      if (!files.length && !existing) {
         statusMessage.textContent = `Choose a file for each ${itemLabels[kind]} item.`;
         block.querySelector('input[type="file"]').focus();
         return;
       }
-      if (kind === "gallery") {
-        const alts = Array.from(block.querySelectorAll("[data-alt-index]"));
-        const media = files.map((file, index) => {
-          const key = `asset-${fileIndex++}`;
-          formData.append(key, file, file.name);
-          return {
-            file_key: key,
-            alt: alts[index]?.value || "",
-          };
-        });
-        items.push({ type: kind, title, media });
-      } else {
+      if (files.length) {
         const key = `asset-${fileIndex++}`;
         formData.append(key, files[0], files[0].name);
         items.push({ type: kind, title, file_key: key });
+      } else {
+        items.push({ type: kind, title, file: existing.dataset.file });
       }
     }
 
@@ -398,6 +465,7 @@
         timestamp,
         status: form.elements.status.value,
         summary: form.elements.summary.value,
+        revision: form.dataset.revision || null,
         items,
       }),
     );
@@ -406,14 +474,19 @@
     statusMessage.textContent = "Saving post and building the site…";
 
     try {
-      const response = await fetch("/api/posts", {
-        method: "POST",
+      const editingSlug = form.dataset.editSlug;
+      const response = await fetch(
+        editingSlug ? `/api/posts/${encodeURIComponent(editingSlug)}` : "/api/posts",
+        {
+        method: editingSlug ? "PUT" : "POST",
         body: formData,
-      });
+        },
+      );
       const result = await response.json();
       if (!response.ok && !result.saved) {
         throw new Error(result.error || result.build_error || "Unable to save post.");
       }
+      if (result.revision) form.dataset.revision = result.revision;
 
       if (result.build_error) {
         statusMessage.textContent =

@@ -13,6 +13,7 @@
       <nav class="app-nav" aria-label="Author pages">
         <a href="/">New post</a>
         <a href="/posts" aria-current="page">Browse existing posts</a>
+        <a href="/media">Media audit</a>
       </nav>
     </header>
     <main>
@@ -45,9 +46,8 @@
         <a href="/posts">Clear filters</a>
       </form>
 
-      <p>{{ posts|length }} matching post(s). Select a post to open it in the
-        local preview. Existing posts are browsable here; editing them in Author
-        is a planned next step.</p>
+      <p>{{ posts|length }} matching post(s). Open a post in the local preview
+        or edit it in Author.</p>
       <ol class="post-library">
         {% for post in posts %}
         <li>
@@ -66,6 +66,7 @@
             </p>
             {% if post.summary %}<p>{{ post.summary }}</p>{% endif %}
             <p>{{ post.subitems|length }} content item(s)</p>
+            <p><a href="{{ url_for('edit_post_page', slug=post.slug) }}">Edit post</a></p>
           </article>
         </li>
         {% else %}

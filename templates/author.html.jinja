@@ -9,7 +9,7 @@
   </head>
   <body>
     <header>
-      <h1>Author</h1>
+      <h1>{% if editing %}Edit post{% else %}Author{% endif %}</h1>
       <p>
         Authoring {{ site_title }}. Posts are saved locally; this tool only
         listens on this computer.
@@ -17,19 +17,27 @@
       <nav class="app-nav" aria-label="Author pages">
         <a href="/">New post</a>
         <a href="/posts">Browse existing posts</a>
+        <a href="/media">Media audit</a>
+        {% if editing %}
+        <a href="{{ url_for('post_history_page', slug=edit_slug) }}">Revision history</a>
+        {% endif %}
       </nav>
       <p class="project-location">Project: <code>{{ project_root }}</code></p>
     </header>
     <main>
-      <form id="post-form">
+      <form
+        id="post-form"
+        data-edit-slug="{{ edit_slug }}"
+        data-initial-post="{{ initial_post|tojson|forceescape if editing else '' }}"
+      >
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <fieldset>
           <legend>Post details</legend>
           <label for="post-title">Post title <span>(optional)</span></label>
           <input id="post-title" name="title" autocomplete="off">
 
-          <label for="post-slug">Post slug <span>(required, lowercase letters, digits, hyphens)</span></label>
-          <input id="post-slug" name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" autocomplete="off">
+          <label for="post-slug">Post slug <span>(required, lowercase letters, digits, hyphens{% if editing %}; fixed when editing{% endif %})</span></label>
+          <input id="post-slug" name="slug" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" autocomplete="off"{% if editing %} readonly{% endif %}>
 
           <label for="post-time">Date and time <span>(your local time, stored and displayed as UTC)</span></label>
           <input id="post-time" name="datetime" type="datetime-local" step="1" required>
@@ -58,7 +66,7 @@
           <ol id="items" aria-label="Ordered post content"></ol>
         </section>
 
-        <button id="save-button" class="primary" type="submit">Save post and build preview</button>
+        <button id="save-button" class="primary" type="submit">{% if editing %}Save changes and build preview{% else %}Save post and build preview{% endif %}</button>
         <p id="status-message" role="status" aria-live="polite"></p>
       </form>
 

@@ -1,13 +1,113 @@
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from src.cli import author_main, create_post
+from src.authoring import (
+    create_post as create_authored_post,
+    get_post_history,
+    get_post_record,
+    update_post,
+)
 from src.frontmatter import SourceError
+from src.parser import parse_post
 
 
 class AddPostTests(unittest.TestCase):
+    def test_cli_creates_full_post_from_yaml_with_relative_media(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "cover.png").write_bytes(b"synthetic image")
+            record = root / "new-post.yaml"
+            record.write_text(
+                """title: Full CLI post
+slug: full-cli-post
+timestamp: "2026-12-16T12:00:00Z"
+status: draft
+summary: All item types are representable.
+items:
+  - type: text
+    text: First item.
+  - type: gallery
+    media:
+      - path: cover.png
+        alt: Cover
+  - type: youtube
+    video_id: abcdefghijk
+""",
+                encoding="utf-8",
+            )
+            with (
+                patch("src.cli.select_author_project", return_value=root),
+                patch("src.cli.workspace_state_path"),
+            ):
+                result = author_main(
+                    ["add-post", "--file", str(record), "--project-dir", str(root)]
+                )
+
+            self.assertEqual(result, 0)
+            post = parse_post(next((root / "content/posts").glob("*.txt")))
+            self.assertEqual(
+                [item.kind for item in post.subitems],
+                ["text", "gallery", "youtube"],
+            )
+            self.assertEqual(post.subitems[1].media[0].filename, "00001.png")
+
+    def test_cli_exports_and_updates_a_structured_post(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            create_authored_post(
+                root,
+                title="Before",
+                slug="cli-edit",
+                timestamp="2026-12-16T12:00:00Z",
+                items=[{"type": "text", "text": "Before text."}],
+            )
+            edited_file = root / "edited.yaml"
+            edited_record = get_post_record(root, "cli-edit")
+            edited_record.update(
+                title="After",
+                timestamp="2026-12-16T13:00:00Z",
+                status="published",
+                summary="Revised from the CLI.",
+                items=[{"type": "text", "text": "After text."}],
+            )
+            edited_file.write_text(
+                yaml.safe_dump(edited_record, sort_keys=False),
+                encoding="utf-8",
+            )
+            output = StringIO()
+            with (
+                patch("src.cli.select_author_project", return_value=root),
+                patch("src.cli.workspace_state_path"),
+                redirect_stdout(output),
+            ):
+                exported = author_main(["export", "cli-edit", "--project-dir", str(root)])
+                updated = author_main(
+                    [
+                        "edit",
+                        "cli-edit",
+                        "--file",
+                        str(edited_file),
+                        "--project-dir",
+                        str(root),
+                    ]
+                )
+
+            self.assertEqual(exported, 0)
+            self.assertIn("title: Before", output.getvalue())
+            self.assertEqual(updated, 0)
+            self.assertIn("Updated", output.getvalue())
+            edited = parse_post(next((root / "content/posts").glob("*.txt")))
+            self.assertEqual(edited.title, "After")
+            self.assertEqual(edited.status, "published")
+            self.assertEqual(edited.summary, "Revised from the CLI.")
+
     def test_create_post_writes_structured_text_record(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -28,6 +128,24 @@ class AddPostTests(unittest.TestCase):
             self.assertIn("title: A new entry", source)
             self.assertIn("type: text", source)
             self.assertIn("text: Imported **text**.", source)
+
+    def test_author_help_lists_commands(self) -> None:
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaises(SystemExit) as raised:
+            author_main(["--help"])
+
+        self.assertEqual(raised.exception.code, 0)
+        self.assertIn("serve", output.getvalue())
+        self.assertIn("setup", output.getvalue())
+        self.assertIn("build", output.getvalue())
+        self.assertIn("clean", output.getvalue())
+        self.assertIn("list", output.getvalue())
+        self.assertIn("export", output.getvalue())
+        self.assertIn("edit", output.getvalue())
+        self.assertIn("history", output.getvalue())
+        self.assertIn("restore", output.getvalue())
+        self.assertIn("preview", output.getvalue())
+        self.assertIn("add-post", output.getvalue())
 
     def test_create_post_rejects_duplicate_file(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -80,6 +198,120 @@ output = "build"
             self.assertEqual(result, 0)
             run_app.assert_called_once_with(root, port=8766)
             self.assertTrue(state_path.is_file())
+
+    def test_author_build_command_uses_project_directory_after_command(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with (
+                patch("src.cli.select_author_project", return_value=root),
+                patch("src.cli.workspace_state_path"),
+                patch("src.cli.build", return_value=(2, 1)) as build_site,
+            ):
+                result = author_main(["build", "--project-dir", str(root)])
+
+        self.assertEqual(result, 0)
+        build_site.assert_called_once_with(root)
+
+    def test_author_list_filters_posts_and_preview_includes_drafts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "content/posts").mkdir(parents=True)
+            (root / "config.toml").write_text(
+                '[paths]\nposts = "content/posts"\n',
+                encoding="utf-8",
+            )
+            create_authored_post(
+                root,
+                title="A searchable draft",
+                slug="searchable-draft",
+                timestamp="2026-12-16T12:00:00Z",
+                status="draft",
+                items=[{"type": "text", "text": "Draft text."}],
+            )
+            output = StringIO()
+            with (
+                patch("src.cli.select_author_project", return_value=root),
+                patch("src.cli.workspace_state_path"),
+                redirect_stdout(output),
+            ):
+                listed = author_main(
+                    ["list", "--status", "draft", "--search", "searchable"]
+                )
+                with patch("src.cli.build", return_value=(1, 1)) as build_site:
+                    previewed = author_main(["preview"])
+
+        self.assertEqual(listed, 0)
+        self.assertIn("searchable-draft", output.getvalue())
+        self.assertEqual(previewed, 0)
+        build_site.assert_called_once_with(root, include_drafts=True)
+
+    def test_cli_lists_and_restores_post_revisions(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            create_authored_post(
+                root,
+                title="Before",
+                slug="restore-cli",
+                post_date="2026-12-16",
+                items=[{"type": "text", "text": "Original."}],
+            )
+            update_post(
+                root,
+                slug="restore-cli",
+                title="After",
+                timestamp="2026-12-16T00:00:00Z",
+                status="draft",
+                summary="",
+                items=[{"type": "text", "text": "Changed."}],
+            )
+            revision = get_post_history(root, "restore-cli")[0]["revision"]
+            output = StringIO()
+            with (
+                patch("src.cli.select_author_project", return_value=root),
+                patch("src.cli.workspace_state_path"),
+                redirect_stdout(output),
+            ):
+                listed = author_main(["history", "restore-cli"])
+                restored = author_main(
+                    ["restore", "restore-cli", revision, "--yes"]
+                )
+
+            self.assertEqual(listed, 0)
+            self.assertIn(revision, output.getvalue())
+            self.assertEqual(restored, 0)
+            self.assertIn("previous state saved", output.getvalue())
+            current = parse_post(next((root / "content/posts").glob("*.txt")))
+            self.assertEqual(current.title, "Before")
+
+    def test_cli_media_audit_reports_without_modifying_assets(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            media_dir = root / "content/media/vv"
+            media_dir.mkdir(parents=True)
+            (root / "content/posts").mkdir(parents=True)
+            (root / "config.toml").write_text(
+                '[paths]\nposts = "content/posts"\n'
+                'media = "content/media/vv"\n'
+                'media_manifest = "content/media/manifest.json"\n',
+                encoding="utf-8",
+            )
+            (root / "content/media/manifest.json").write_text(
+                '{"assets": [], "last_allocated_id": 0}',
+                encoding="utf-8",
+            )
+            orphan = media_dir / "00001.png"
+            orphan.write_bytes(b"synthetic image")
+            errors = StringIO()
+            with (
+                patch("src.cli.select_author_project", return_value=root),
+                patch("src.cli.workspace_state_path"),
+                redirect_stderr(errors),
+            ):
+                result = author_main(["media-audit"])
+
+            self.assertEqual(result, 1)
+            self.assertIn("unregistered-file", errors.getvalue())
+            self.assertTrue(orphan.is_file())
 
 
 if __name__ == "__main__":

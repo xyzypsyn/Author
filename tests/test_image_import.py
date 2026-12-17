@@ -6,9 +6,13 @@ from PIL import Image
 
 from src.frontmatter import SourceError
 from src.image_import import normalize_image
+from src.limits import MAX_DEPLOYED_FILE_BYTES
 
 
 class ImageImportTests(unittest.TestCase):
+    def test_asset_limit_matches_cloudflare_pages_25_mib(self) -> None:
+        self.assertEqual(MAX_DEPLOYED_FILE_BYTES, 25 * 1024 * 1024)
+
     def test_bmp_is_converted_to_webp(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -36,9 +40,12 @@ class ImageImportTests(unittest.TestCase):
             root = Path(temporary)
             source = root / "large.png"
             with source.open("wb") as handle:
-                handle.truncate(24_000_001)
+                handle.truncate(MAX_DEPLOYED_FILE_BYTES + 1)
 
-            with self.assertRaisesRegex(SourceError, "24000000-byte deployment limit"):
+            with self.assertRaisesRegex(
+                SourceError,
+                f"{MAX_DEPLOYED_FILE_BYTES}-byte deployment limit",
+            ):
                 normalize_image(source, root / "converted")
 
 

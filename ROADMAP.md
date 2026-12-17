@@ -13,7 +13,7 @@ The deployment boundary stays explicit:
 - `.author-preview/` is a local preview that can include drafts.
 - YouTube videos are embedded from YouTube; uploads and visibility settings
   remain in the account owner's control.
-- The per-file deployment limit remains 24,000,000 bytes.
+- The per-file deployment limit is 26,214,400 bytes (25 MiB), matching Pages.
 
 ## Current working model
 
@@ -23,10 +23,11 @@ preserves media IDs through the manifest, sanitizes pasted HTML, builds the
 published site, and provides a separate draft-inclusive preview. The `author`
 command launches it from an Author-compatible checkout.
 
-The current working tree now provides persistent recent-project selection
-through the CLI and a searchable browser post library. It does not yet create
-new project folders, edit existing posts in the GUI, include a desktop
-launcher, or provide a Wrangler deployment flow.
+The current working tree provides persistent recent-project selection through
+the CLI, a searchable browser post library with editing and revision restore,
+stale-edit detection, structured CLI export/edit/create workflows, and a
+non-destructive media audit. It does not yet create new project folders,
+include a desktop launcher, or provide a Wrangler deployment flow.
 
 ## Priority 1: Project setup and persistence
 
@@ -47,20 +48,26 @@ structured post files, media files, and `content/media/manifest.json`.
 
 ## Priority 2: Finish the post library and editing
 
-The first browser post-library page is implemented: it lists, searches, filters,
-and previews existing posts. Extend this multi-page interface with:
+The browser post-library page lists, searches, filters, previews, edits, and
+restores revisions for existing posts. CLI commands support listing, structured
+record round trips, history, restore, and a media audit. Continue this
+multi-page interface with:
 
 - **Projects:** select, open, create, and switch the current site.
-- **Posts:** retain browsing/search/filtering and add safe edit actions.
+- **Posts:** retain browsing/search/filtering and expand history into a
+  user-facing revision browser with clear diffs.
 - **New/edit post:** open an existing post, revise it, reorder items, and save
-  without changing its slug or accidentally reusing media IDs.
-- **Media:** review files and their manifest ownership.
+  without changing its slug or accidentally reusing media IDs. Browser editing
+  and structured CLI records now support this workflow.
+- **Media:** extend the current audit into file previews and manifest ownership
+  management.
 - **Settings/help:** explain site configuration, preview, and deployment.
 
-Editing must preserve the text-file source of truth and update post files and
-the media manifest safely. Add confirmation and recovery before offering
-permanent deletion. Keep each page keyboard-usable and avoid requiring a
-single-page-app framework.
+Editing preserves the text-file source of truth and updates post files and
+the media manifest safely. Successful edits retain a restorable post/manifest
+snapshot in `.author-history/`; stale edits are rejected. Add confirmation and
+recovery before offering permanent deletion. Keep each page keyboard-usable
+and avoid requiring a single-page-app framework.
 
 ## Priority 3: Safe authoring and preview
 
@@ -68,8 +75,8 @@ single-page-app framework.
   drafts clearly and make the distinction hard to miss.
 - Preserve the current atomic save/build behavior; improve error messages and
   prevent losing unsaved form work when navigating away or switching projects.
-- Add recoverable backups or revision history before implementing destructive
-  edit/delete operations.
+- Extend the current revision restore into diff/preview support before
+  implementing destructive delete operations.
 - Keep publishing explicit. Previewing or saving must never deploy to Pages.
 
 ## Priority 4: Verify the working model

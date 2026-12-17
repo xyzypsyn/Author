@@ -1,12 +1,23 @@
 import argparse
 import shutil
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
-from .authoring import create_post as create_authored_post
+import yaml
+
+from .authoring import (
+    audit_media,
+    create_post as create_authored_post,
+    get_post_history,
+    get_post_record,
+    restore_post_revision,
+    update_post,
+)
 from .builder import build
+from .config import load_config
 from .frontmatter import SourceError
+from .parser import parse_post
 from .workspaces import select_author_project, workspace_state_path
 
 
@@ -16,28 +27,356 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 def author_main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="author",
-        description="Open the local browser-based authoring app.",
+        description="Create and build a local static site.",
+        epilog=(
+            "Run `author` with no command to open the browser-based authoring app. "
+            "Use `author <command> --help` for command-specific options."
+        ),
     )
-    project_group = parser.add_mutually_exclusive_group()
-    project_group.add_argument(
+    parser.add_argument(
         "--project-dir",
         type=Path,
-        help="open this project directory",
+        help="use this Author project",
     )
-    project_group.add_argument(
+    parser.add_argument(
         "--setup",
         action="store_true",
-        help="choose or reopen an Author project",
+        help="choose or reopen an Author project before serving (legacy option)",
     )
     parser.add_argument("--port", type=int, default=8765)
+    subparsers = parser.add_subparsers(dest="command")
+
+    def add_project_dir_option(command_parser: argparse.ArgumentParser) -> None:
+        command_parser.add_argument(
+            "--project-dir",
+            type=Path,
+            default=argparse.SUPPRESS,
+            help="use this Author project",
+        )
+
+    serve_parser = subparsers.add_parser(
+        "serve",
+        help="open the browser-based authoring app",
+        description="Open the local browser-based authoring app.",
+    )
+    add_project_dir_option(serve_parser)
+    serve_parser.add_argument(
+        "--port",
+        type=int,
+        default=argparse.SUPPRESS,
+        help="port for the local web app (default: 8765)",
+    )
+
+    setup_parser = subparsers.add_parser(
+        "setup",
+        help="choose or remember an Author project",
+        description="Choose an Author project or remember the specified project.",
+    )
+    add_project_dir_option(setup_parser)
+
+    build_parser = subparsers.add_parser("build", help="build the static site")
+    add_project_dir_option(build_parser)
+
+    clean_parser = subparsers.add_parser(
+        "clean",
+        help="remove generated site and preview output",
+    )
+    add_project_dir_option(clean_parser)
+
+    list_parser = subparsers.add_parser("list", help="list posts")
+    add_project_dir_option(list_parser)
+    list_parser.add_argument(
+        "--status",
+        choices=["all", "published", "draft"],
+        default="all",
+    )
+    list_parser.add_argument("--search", default="")
+
+    export_parser = subparsers.add_parser(
+        "export",
+        help="export a post as editable YAML",
+    )
+    add_project_dir_option(export_parser)
+    export_parser.add_argument("slug")
+    export_parser.add_argument("--output", type=Path)
+
+    edit_parser = subparsers.add_parser(
+        "edit",
+        help="update an existing post from structured YAML",
+    )
+    add_project_dir_option(edit_parser)
+    edit_parser.add_argument("slug")
+    edit_parser.add_argument("--file", type=Path, required=True)
+
+    history_parser = subparsers.add_parser(
+        "history",
+        help="list saved revisions for a post",
+    )
+    add_project_dir_option(history_parser)
+    history_parser.add_argument("slug")
+
+    restore_parser = subparsers.add_parser(
+        "restore",
+        help="restore a saved post revision",
+    )
+    add_project_dir_option(restore_parser)
+    restore_parser.add_argument("slug")
+    restore_parser.add_argument("revision")
+    restore_parser.add_argument(
+        "--yes",
+        action="store_true",
+        required=True,
+        help="confirm replacing the current post",
+    )
+
+    media_audit_parser = subparsers.add_parser(
+        "media-audit",
+        help="report missing, unregistered, or unused media",
+    )
+    add_project_dir_option(media_audit_parser)
+
+    preview_parser = subparsers.add_parser(
+        "preview",
+        help="build the draft-inclusive local preview",
+    )
+    add_project_dir_option(preview_parser)
+
+    add_parser = subparsers.add_parser(
+        "add-post",
+        help="create a post from structured YAML or text",
+    )
+    add_project_dir_option(add_parser)
+    input_group = add_parser.add_mutually_exclusive_group()
+    input_group.add_argument(
+        "--file",
+        type=Path,
+        help="create from a structured YAML record (supports all item types)",
+    )
+    input_group.add_argument("--text")
+    input_group.add_argument("--text-file", type=Path)
+    add_parser.add_argument("--title", default="")
+    add_parser.add_argument("--slug")
+    add_parser.add_argument("--date", dest="post_date")
+    add_parser.add_argument(
+        "--timestamp",
+        help="UTC ISO timestamp with seconds, for example 2026-12-16T16:30:23Z",
+    )
+    add_parser.add_argument("--status", choices=["published", "draft"], default="draft")
+    add_parser.add_argument("--summary", default="")
+    add_parser.add_argument("--item-title")
+
     args = parser.parse_args(argv)
+    command = args.command or "serve"
     try:
         project_root = select_author_project(
             project_dir=args.project_dir,
-            setup=args.setup,
+            setup=args.setup or (command == "setup" and args.project_dir is None),
             state_file=workspace_state_path(),
             interactive=sys.stdin.isatty(),
         )
+    except (OSError, SourceError, ValueError) as exc:
+        print(f"Author failed: {exc}", file=sys.stderr)
+        return 1
+
+    if command == "setup":
+        print(f"Using Author project: {project_root}")
+        return 0
+    if command == "clean":
+        try:
+            for output_dir in (project_root / "build", project_root / ".author-preview"):
+                if output_dir.exists():
+                    shutil.rmtree(output_dir)
+        except OSError as exc:
+            print(f"Author clean failed: {exc}", file=sys.stderr)
+            return 1
+        print("Removed build/ and the local Author preview.")
+        return 0
+    if command == "add-post":
+        try:
+            if args.file is not None:
+                record = _read_structured_record(args.file)
+                slug = record.get("slug")
+                items = _resolve_item_paths(record.get("items"), args.file.parent)
+                post_date = record.get("date")
+                if isinstance(post_date, datetime):
+                    post_date = post_date.date().isoformat()
+                elif isinstance(post_date, date):
+                    post_date = post_date.isoformat()
+                destination = create_authored_post(
+                    project_root,
+                    title=record.get("title", ""),
+                    slug=slug,
+                    timestamp=record.get("timestamp"),
+                    post_date=post_date,
+                    status=record.get("status", "draft"),
+                    summary=record.get("summary", ""),
+                    items=items,
+                )
+            else:
+                if not args.slug:
+                    raise SourceError("provide --slug when creating a text post")
+                if args.text is None and args.text_file is None:
+                    raise SourceError("provide --file, --text, or --text-file")
+                text = args.text
+                if args.text_file is not None:
+                    text = args.text_file.read_text(encoding="utf-8")
+                destination = create_post(
+                    project_root,
+                    title=args.title,
+                    slug=args.slug,
+                    post_date=args.post_date,
+                    timestamp=args.timestamp,
+                    status=args.status,
+                    summary=args.summary,
+                    text=text,
+                    item_title=args.item_title,
+                )
+        except (SourceError, OSError, TypeError, ValueError) as exc:
+            print(f"Add post failed: {exc}", file=sys.stderr)
+            return 1
+        print(f"Created {destination}")
+        return 0
+    if command == "export":
+        try:
+            output = yaml.safe_dump(
+                get_post_record(project_root, args.slug),
+                sort_keys=False,
+                allow_unicode=True,
+            )
+            if args.output is None:
+                sys.stdout.write(output)
+            else:
+                args.output.write_text(output, encoding="utf-8")
+                print(f"Exported {args.slug} to {args.output}")
+        except (SourceError, OSError) as exc:
+            print(f"Export failed: {exc}", file=sys.stderr)
+            return 1
+        return 0
+    if command == "edit":
+        try:
+            record = _read_structured_record(args.file)
+            if "slug" in record and record["slug"] != args.slug:
+                raise SourceError("the structured file slug must match the target post")
+            revision = record.get("_revision")
+            if not isinstance(revision, str):
+                raise SourceError("export the post before editing so its revision can be checked")
+            destination = update_post(
+                project_root,
+                slug=args.slug,
+                title=record.get("title", ""),
+                timestamp=record.get("timestamp"),
+                status=record.get("status", "draft"),
+                summary=record.get("summary", ""),
+                items=_resolve_item_paths(record.get("items"), args.file.parent),
+                expected_revision=revision,
+            )
+        except (SourceError, OSError, TypeError, ValueError) as exc:
+            print(f"Edit failed: {exc}", file=sys.stderr)
+            return 1
+        print(f"Updated {destination}")
+        return 0
+    if command == "history":
+        try:
+            revisions = get_post_history(project_root, args.slug)
+        except SourceError as exc:
+            print(f"History failed: {exc}", file=sys.stderr)
+            return 1
+        if not revisions:
+            print(f"No saved revisions for '{args.slug}'.")
+            return 0
+        for revision in revisions:
+            print(
+                f"{revision['revision']}  {revision['created_at']}  "
+                f"{revision['title']}"
+            )
+        return 0
+    if command == "restore":
+        try:
+            destination, current_revision = restore_post_revision(
+                project_root,
+                slug=args.slug,
+                revision=args.revision,
+            )
+        except (SourceError, OSError) as exc:
+            print(f"Restore failed: {exc}", file=sys.stderr)
+            return 1
+        print(
+            f"Restored {destination}; previous state saved as {current_revision}."
+        )
+        return 0
+    if command == "media-audit":
+        try:
+            findings = audit_media(project_root)
+        except (SourceError, OSError, UnicodeError) as exc:
+            print(f"Media audit failed: {exc}", file=sys.stderr)
+            return 1
+        if not findings:
+            print("Media manifest and post references are consistent.")
+            return 0
+        for finding in findings:
+            print(
+                f"{finding['code']}: {finding['message']}",
+                file=sys.stderr,
+            )
+        return 1
+    if command == "list":
+        try:
+            configured_posts = load_config(project_root).get("paths", {}).get(
+                "posts", "content/posts"
+            )
+            posts = [
+                parse_post(path)
+                for path in sorted((project_root / configured_posts).glob("*.txt"))
+            ]
+        except (SourceError, OSError, UnicodeError) as exc:
+            print(f"List failed: {exc}", file=sys.stderr)
+            return 1
+        search = args.search.casefold()
+        selected = [
+            post
+            for post in posts
+            if (args.status == "all" or post.status == args.status)
+            and (
+                not search
+                or search in post.title.casefold()
+                or search in post.slug.casefold()
+                or search in post.summary.casefold()
+            )
+        ]
+        for post in sorted(
+            selected,
+            key=lambda value: (value.timestamp, value.slug),
+            reverse=True,
+        ):
+            print(
+                f"{post.timestamp.isoformat(timespec='seconds')}  "
+                f"{post.status:9} {post.slug}  {post.title}"
+            )
+        return 0
+    if command == "preview":
+        try:
+            published, drafts = build(project_root, include_drafts=True)
+        except (SourceError, FileNotFoundError) as exc:
+            print(f"Preview failed: {exc}", file=sys.stderr)
+            return 1
+        print(
+            f"Built local preview with {published} published post(s) and "
+            f"{drafts} draft(s) in .author-preview/."
+        )
+        return 0
+    if command == "build":
+        try:
+            published, drafts = build(project_root)
+        except SourceError as exc:
+            print(f"Build failed: {exc}", file=sys.stderr)
+            return 1
+        except FileNotFoundError as exc:
+            print(f"Build failed: missing file or directory: {exc}", file=sys.stderr)
+            return 1
+        print(f"Built {published} published post(s); skipped {drafts} draft(s).")
+        return 0
+
+    try:
         from .webapp import run_authoring_app
 
         run_authoring_app(project_root, port=args.port)
@@ -72,6 +411,49 @@ def create_post(
         summary=summary,
         items=[text_item],
     )
+
+
+def _read_structured_record(path: Path) -> dict[str, object]:
+    try:
+        value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise SourceError(f"{path}: invalid YAML: {exc}") from exc
+    if not isinstance(value, dict):
+        raise SourceError(f"{path}: structured post must be a YAML mapping")
+    return value
+
+
+def _resolve_item_paths(value: object, base_dir: Path) -> list[dict[str, object]]:
+    if not isinstance(value, list):
+        raise SourceError("structured post must include an items list")
+    items: list[dict[str, object]] = []
+    for source_item in value:
+        if not isinstance(source_item, dict):
+            raise SourceError("every post item must be a YAML mapping")
+        item = dict(source_item)
+        if item.get("type") == "gallery":
+            media = item.get("media")
+            if not isinstance(media, list):
+                raise SourceError("gallery items require a media list")
+            resolved_media = []
+            for source_media in media:
+                if not isinstance(source_media, dict):
+                    raise SourceError("gallery media entries must be YAML mappings")
+                media_item = dict(source_media)
+                if "path" in media_item:
+                    media_path = Path(media_item["path"]).expanduser()
+                    if not media_path.is_absolute():
+                        media_path = base_dir / media_path
+                    media_item["path"] = media_path
+                resolved_media.append(media_item)
+            item["media"] = resolved_media
+        elif item.get("type") in {"audio", "document"} and "path" in item:
+            media_path = Path(item["path"]).expanduser()
+            if not media_path.is_absolute():
+                media_path = base_dir / media_path
+            item["path"] = media_path
+        items.append(item)
+    return items
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from src.builder import build
 from src.frontmatter import SourceError
+from src.limits import MAX_DEPLOYED_FILE_BYTES
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -216,14 +217,32 @@ Draft details.
             )
             self.assertFalse((root / "build.tmp").exists())
 
-            oversized_media = root / "content/media/vv/00001.png"
-            with oversized_media.open("wb") as handle:
-                handle.truncate(24_000_001)
-            with self.assertRaisesRegex(SourceError, "must not exceed 24000000 bytes"):
+            config_path.write_text(
+                config_path.read_text(encoding="utf-8").replace(
+                    "max_files = 4", "max_files = 20000"
+                ),
+                encoding="utf-8",
+            )
+            boundary_media = root / "content/media/vv/00001.png"
+            with boundary_media.open("wb") as handle:
+                handle.truncate(MAX_DEPLOYED_FILE_BYTES)
+            self.assertEqual(build(root), (2, 1))
+            self.assertEqual(
+                (root / "build/vv/00001.png").stat().st_size,
+                MAX_DEPLOYED_FILE_BYTES,
+            )
+            boundary_index = (root / "build/index.html").read_bytes()
+
+            with boundary_media.open("wb") as handle:
+                handle.truncate(MAX_DEPLOYED_FILE_BYTES + 1)
+            with self.assertRaisesRegex(
+                SourceError,
+                f"must not exceed {MAX_DEPLOYED_FILE_BYTES} bytes",
+            ):
                 build(root)
             self.assertEqual(
                 (root / "build/index.html").read_bytes(),
-                first_build[Path("index.html")],
+                boundary_index,
             )
             self.assertFalse((root / "build.tmp").exists())
 

@@ -19,7 +19,16 @@ from flask import (
 )
 from werkzeug.exceptions import HTTPException
 
-from .authoring import create_post
+from .authoring import (
+    RevisionConflict,
+    audit_media,
+    create_post,
+    get_post_editor_record,
+    get_post_history,
+    get_post_record,
+    restore_post_revision,
+    update_post,
+)
 from .builder import build
 from .config import load_config
 from .frontmatter import SourceError
@@ -80,7 +89,84 @@ def create_app(project_root: Path) -> Flask:
             csrf_token=token,
             site_title=site_title,
             project_root=project_root,
+            editing=False,
+            edit_slug="",
+            initial_post=None,
         )
+
+    @app.get("/edit/<slug>")
+    def edit_post_page(slug: str):
+        token = session.setdefault("csrf_token", secrets.token_urlsafe(32))
+        try:
+            initial_post = get_post_editor_record(project_root, slug)
+        except SourceError as exc:
+            return render_template("author_error.html.jinja", message=str(exc)), 422
+        return render_template(
+            "author.html.jinja",
+            csrf_token=token,
+            site_title=site_title,
+            project_root=project_root,
+            editing=True,
+            edit_slug=slug,
+            initial_post=initial_post,
+        )
+
+    @app.get("/history/<slug>")
+    def post_history_page(slug: str):
+        token = session.setdefault("csrf_token", secrets.token_urlsafe(32))
+        try:
+            revisions = get_post_history(project_root, slug)
+        except SourceError as exc:
+            return render_template("author_error.html.jinja", message=str(exc)), 422
+        return render_template(
+            "history.html.jinja",
+            csrf_token=token,
+            project_root=project_root,
+            slug=slug,
+            revisions=revisions,
+        )
+
+    @app.get("/media")
+    def media_audit_page():
+        try:
+            findings = audit_media(project_root)
+        except (SourceError, OSError, UnicodeError) as exc:
+            return render_template("author_error.html.jinja", message=str(exc)), 422
+        return render_template(
+            "media.html.jinja",
+            project_root=project_root,
+            findings=findings,
+        )
+
+    @app.post("/history/<slug>/<revision>")
+    def restore_history_page(slug: str, revision: str):
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.host:
+            abort(403)
+        expected_token = session.get("csrf_token", "")
+        supplied_token = request.form.get("csrf_token", "")
+        if not expected_token or not hmac.compare_digest(
+            expected_token, supplied_token
+        ):
+            abort(403)
+        if request.form.get("confirm") != "yes":
+            abort(400)
+        try:
+            restore_post_revision(project_root, slug=slug, revision=revision)
+        except (SourceError, OSError) as exc:
+            return render_template("author_error.html.jinja", message=str(exc)), 422
+        try:
+            build(project_root)
+            build(project_root, include_drafts=True)
+        except (SourceError, OSError, UnicodeError) as exc:
+            return (
+                render_template(
+                    "author_error.html.jinja",
+                    message=f"Revision restored, but rebuilding failed: {exc}",
+                ),
+                422,
+            )
+        return redirect(f"/edit/{slug}")
 
     @app.get("/posts")
     def posts_page():
@@ -120,7 +206,8 @@ def create_app(project_root: Path) -> Flask:
         )
 
     @app.post("/api/posts")
-    def save_post():
+    @app.put("/api/posts/<slug>")
+    def save_post(slug: str | None = None):
         origin = request.headers.get("Origin")
         if origin and urlsplit(origin).netloc != request.host:
             abort(403)
@@ -136,6 +223,8 @@ def create_app(project_root: Path) -> Flask:
                 raise SourceError("The submitted post must include an items list.")
             if not payload["items"]:
                 raise SourceError("Add at least one content item.")
+            if slug is not None and payload.get("slug") != slug:
+                raise SourceError("The post slug cannot be changed while editing.")
 
             with tempfile.TemporaryDirectory(prefix="site-author-") as temporary:
                 temporary_dir = Path(temporary)
@@ -200,20 +289,34 @@ def create_app(project_root: Path) -> Flask:
                             alt = image.get("alt", "")
                             if not isinstance(alt, str):
                                 raise SourceError("Image alt text must be text.")
-                            normalized_media.append(
-                                {
-                                    "path": get_upload(image.get("file_key"), "image"),
-                                    "alt": alt,
-                                }
-                            )
+                            if isinstance(image.get("file"), str) and "file_key" not in image:
+                                normalized_media.append(
+                                    {"file": image["file"], "alt": alt}
+                                )
+                            else:
+                                normalized_media.append(
+                                    {
+                                        "path": get_upload(image.get("file_key"), "image"),
+                                        "alt": alt,
+                                    }
+                                )
                         normalized_items.append(
                             {"type": "gallery", "title": title, "media": normalized_media}
                         )
                     elif item_type in {"audio", "document"}:
-                        path = get_upload(item.get("file_key"), item_type)
-                        normalized_items.append(
-                            {"type": item_type, "title": title, "path": path}
-                        )
+                        if isinstance(item.get("file"), str) and "file_key" not in item:
+                            normalized_items.append(
+                                {
+                                    "type": item_type,
+                                    "title": title,
+                                    "file": item["file"],
+                                }
+                            )
+                        else:
+                            path = get_upload(item.get("file_key"), item_type)
+                            normalized_items.append(
+                                {"type": item_type, "title": title, "path": path}
+                            )
                     elif item_type == "youtube":
                         video_id = extract_youtube_video_id(
                             item.get("video_url"),
@@ -225,15 +328,33 @@ def create_app(project_root: Path) -> Flask:
                     else:
                         raise SourceError(f"Unsupported content item type: {item_type}")
 
-                post_path = create_post(
-                    project_root,
-                    title=payload.get("title", ""),
-                    slug=payload.get("slug", ""),
-                    timestamp=payload.get("timestamp"),
-                    status=payload.get("status", "draft"),
-                    summary=payload.get("summary", ""),
-                    items=normalized_items,
-                )
+                if slug is None:
+                    post_path = create_post(
+                        project_root,
+                        title=payload.get("title", ""),
+                        slug=payload.get("slug", ""),
+                        timestamp=payload.get("timestamp"),
+                        status=payload.get("status", "draft"),
+                        summary=payload.get("summary", ""),
+                        items=normalized_items,
+                    )
+                    post_slug = payload.get("slug", "")
+                else:
+                    revision_token = payload.get("revision")
+                    if not isinstance(revision_token, str):
+                        raise SourceError("Reload the post before editing it.")
+                    post_path = update_post(
+                        project_root,
+                        title=payload.get("title", ""),
+                        slug=slug,
+                        timestamp=payload.get("timestamp"),
+                        status=payload.get("status", "draft"),
+                        summary=payload.get("summary", ""),
+                        items=normalized_items,
+                        expected_revision=revision_token,
+                    )
+                    post_slug = slug
+                revision = get_post_record(project_root, post_slug)["_revision"]
 
             try:
                 published, drafts = build(project_root)
@@ -241,6 +362,7 @@ def create_app(project_root: Path) -> Flask:
                 return jsonify(
                     saved=True,
                     post=post_path.relative_to(project_root).as_posix(),
+                    revision=revision,
                     build_error=str(exc),
                 ), 422
 
@@ -250,6 +372,7 @@ def create_app(project_root: Path) -> Flask:
                 return jsonify(
                     saved=True,
                     post=post_path.relative_to(project_root).as_posix(),
+                    revision=revision,
                     published=published,
                     drafts=drafts,
                     preview_error=str(exc),
@@ -258,12 +381,15 @@ def create_app(project_root: Path) -> Flask:
             return jsonify(
                 saved=True,
                 post=post_path.relative_to(project_root).as_posix(),
+                revision=revision,
                 published=published,
                 drafts=drafts,
                 preview="/preview/",
-            ), 201
+            ), 201 if slug is None else 200
         except KeyError as exc:
             return jsonify(error=f"Missing form field: {exc.args[0]}"), 400
+        except RevisionConflict as exc:
+            return jsonify(error=str(exc)), 409
         except (json.JSONDecodeError, SourceError, OSError, TypeError, ValueError) as exc:
             return jsonify(error=str(exc)), 400
 

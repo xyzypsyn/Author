@@ -80,8 +80,27 @@ folders or creating a new project from scratch are not supported yet.
 
 Choose **Browse existing posts** to search prior posts by title, slug, or
 summary and filter by published/draft status. Select a result to open it in the
-local preview. Editing existing posts in the GUI is not available yet; to
-change one now, edit its source under `content/posts/`.
+local preview, or choose **Edit post** to open it in the Author form. Saving an
+edit preserves the slug and existing media IDs and stores a recoverable post
+and manifest snapshot in `.author-history/`.
+
+The CLI can also export and edit the same structured post data:
+
+```bash
+.venv/bin/author list
+.venv/bin/author export my-post --output my-post.yaml
+# Edit the YAML, then:
+.venv/bin/author edit my-post --file my-post.yaml
+.venv/bin/author history my-post
+.venv/bin/author restore my-post REVISION_ID --yes
+.venv/bin/author media-audit
+```
+
+In YAML records, keep existing media as `file` references; use `path` values
+for newly imported files. Relative paths are resolved from the YAML file's
+directory. Preserve the exported `_revision` field; stale edits are rejected.
+The **Media audit** page or `author media-audit` reports issues without
+deleting assets.
 
 ## 4. Preview and publish
 
@@ -105,8 +124,8 @@ terminal.
 
 JPEG, PNG, WebP, and GIF images are kept in their original format. BMP, TIFF,
 HEIC/HEIF, and AVIF images are converted to WebP; multi-frame images in formats
-being converted are rejected. Each uploaded file must be at most 24,000,000
-bytes (24 MB), and the build enforces the same maximum for every deployed file.
+being converted are rejected. Each uploaded file must be at most 26,214,400
+bytes (25 MiB), and the build enforces the same maximum for every deployed file.
 Media filenames and IDs are assigned automatically.
 
 YouTube items use the `youtube-nocookie.com` privacy-enhanced embed domain.

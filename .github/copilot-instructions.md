@@ -58,7 +58,7 @@ Posts require a lowercase hyphenated `slug` and a UTC timestamp (or legacy ISO `
 
 Every structured media filename uses a five-digit ID and supported extension, for example `00001.png` or `00002.mp3`. IDs range from `00001` through `20000`, are never reused, and refer to files directly under `content/media/vv/`. `manifest.json` tracks `last_allocated_id` as a high-water mark. Every media file must have a matching manifest entry containing `file`, `type`, and owning-post `post` slug; the asset `title` can default to its filename.
 
-Build media validation applies to every post, but only media referenced by published posts is copied to `build/vv/`. The build rejects missing, duplicate, mismatched, or unregistered assets, any deployed file over 24,000,000 bytes (24 MB), and output above `build.max_files` (20,000 by default).
+Build media validation applies to every post, but only media referenced by published posts is copied to `build/vv/`. The build rejects missing, duplicate, mismatched, or unregistered assets, any deployed file over 26,214,400 bytes (25 MiB), and output above `build.max_files` (20,000 by default).
 
 ## Key implementation patterns
 

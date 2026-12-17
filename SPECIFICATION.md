@@ -143,7 +143,7 @@ The same input files must produce the same output. Build errors must identify
 the source post or asset and must not publish a partially rendered site.
 The build counts all generated files and rejects output above `build.max_files`
 in `config.toml` (20,000 by default). No individual deployed file may exceed
-24,000,000 bytes (24 MB); the build rejects oversized generated assets before
+26,214,400 bytes (25 MiB); the build rejects oversized generated assets before
 replacing the existing output.
 `python generator.py clean` removes generated output.
 

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from src.authoring import get_post_history, get_post_record
 from src.webapp import create_app
 
 
@@ -61,6 +62,9 @@ output = "build"
             empty_posts_page = client.get("/posts")
             self.assertEqual(empty_posts_page.status_code, 200)
             self.assertIn(b"No posts match these filters.", empty_posts_page.data)
+            media_page = client.get("/media")
+            self.assertEqual(media_page.status_code, 200)
+            self.assertIn(b"Media files, manifest ownership", media_page.data)
             css_response = client.get("/authoring-static/author.css")
             self.assertEqual(css_response.status_code, 200)
             css_response.close()
@@ -124,6 +128,79 @@ output = "build"
             )
             self.assertIn('title="Unlisted test clip"', generated)
             self.assertTrue((root / "content/media/vv/00001.png").is_file())
+
+            edit_page = client.get("/edit/web-entry")
+            self.assertEqual(edit_page.status_code, 200)
+            self.assertIn(b"Edit post", edit_page.data)
+            self.assertIn(b"00001.png", edit_page.data)
+            self.assertIn(b'data-initial-post="', edit_page.data)
+            posts_page = client.get("/posts")
+            self.assertIn(b'href="/edit/web-entry"', posts_page.data)
+
+            edited_payload = {
+                "title": "Edited browser entry",
+                "slug": "web-entry",
+                "timestamp": "2026-12-16T17:05:14Z",
+                "status": "published",
+                "summary": "Updated in the browser.",
+                "revision": get_post_record(root, "web-entry")["_revision"],
+                "items": [
+                    {
+                        "type": "gallery",
+                        "title": "",
+                        "media": [{"file": "00001.png", "alt": "Updated alt"}],
+                    },
+                    {
+                        "type": "youtube",
+                        "title": "Unlisted test clip",
+                        "video_url": "https://youtu.be/abcdefghijk",
+                    },
+                ],
+            }
+            edit_response = client.put(
+                "/api/posts/web-entry",
+                data={
+                    "csrf_token": csrf_token,
+                    "payload": json.dumps(edited_payload),
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(
+                edit_response.status_code,
+                200,
+                edit_response.get_data(as_text=True),
+            )
+            updated_source = next((root / "content/posts").glob("*-web-entry.txt"))
+            self.assertIn("title: Edited browser entry", updated_source.read_text())
+            self.assertIn('alt="Updated alt"', (root / "build/index.html").read_text())
+
+            history_page = client.get("/history/web-entry")
+            self.assertEqual(history_page.status_code, 200)
+            self.assertIn(b"Restore this revision", history_page.data)
+            original_revision = get_post_history(root, "web-entry")[0]["revision"]
+            stale_payload = {**edited_payload, "title": "Stale edit"}
+            stale_response = client.put(
+                "/api/posts/web-entry",
+                data={
+                    "csrf_token": csrf_token,
+                    "payload": json.dumps(stale_payload),
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(stale_response.status_code, 409)
+
+            restored_response = client.post(
+                f"/history/web-entry/{original_revision}",
+                data={"csrf_token": csrf_token, "confirm": "yes"},
+            )
+            self.assertEqual(restored_response.status_code, 302)
+            restored_source = next((root / "content/posts").glob("*-web-entry.txt"))
+            self.assertNotIn("Edited browser entry", restored_source.read_text())
+            self.assertIn('alt="Purple square"', (root / "build/index.html").read_text())
+            self.assertEqual(len(get_post_history(root, "web-entry")), 2)
+            media_page = client.get("/media")
+            self.assertEqual(media_page.status_code, 200)
+            self.assertIn(b"Media files, manifest ownership", media_page.data)
 
             draft_payload = {
                 "title": "Working draft",

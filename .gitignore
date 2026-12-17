@@ -3,6 +3,7 @@
 /.author-preview/
 /.author-preview.tmp/
 /.author-preview.old/
+/.author-history/
 /.venv/
 __pycache__/
 *.py[cod]

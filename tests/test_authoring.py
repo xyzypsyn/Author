@@ -3,12 +3,280 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.authoring import create_post
+from src.authoring import (
+    create_post,
+    audit_media,
+    get_post_editor_record,
+    get_post_history,
+    get_post_record,
+    restore_post_revision,
+    update_post,
+)
 from src.frontmatter import SourceError
+from src.limits import MAX_DEPLOYED_FILE_BYTES
 from src.parser import parse_post
 
 
 class AuthoringTests(unittest.TestCase):
+    def test_update_post_moves_record_and_preserves_media_ids_with_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            photo = root / "photo.png"
+            photo.write_bytes(b"image")
+            original = create_post(
+                root,
+                title="Before",
+                slug="editable",
+                timestamp="2026-12-15T12:00:00Z",
+                items=[
+                    {"type": "text", "text": "Original text."},
+                    {
+                        "type": "gallery",
+                        "media": [{"path": photo, "alt": "Old alt"}],
+                    },
+                ],
+            )
+            edited = update_post(
+                root,
+                slug="editable",
+                title="After",
+                timestamp="2026-12-16T12:30:00Z",
+                status="published",
+                summary="Updated summary.",
+                items=[
+                    {"type": "text", "text": "Revised text."},
+                    {
+                        "type": "gallery",
+                        "media": [{"file": "00001.png", "alt": "New alt"}],
+                    },
+                ],
+            )
+
+            self.assertEqual(edited.name, "2026-12-16-editable.txt")
+            self.assertFalse(original.exists())
+            post = parse_post(edited)
+            self.assertEqual(post.title, "After")
+            self.assertEqual(post.status, "published")
+            self.assertEqual(post.subitems[0].text_html, "<p>Revised text.</p>")
+            self.assertEqual(post.subitems[1].media[0].filename, "00001.png")
+            manifest = json.loads(
+                (root / "content/media/manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["last_allocated_id"], 1)
+            self.assertEqual(manifest["assets"][0]["post"], "editable")
+            history = list((root / ".author-history").iterdir())
+            self.assertEqual(len(history), 1)
+            self.assertTrue((history[0] / original.name).is_file())
+            editor_record = get_post_editor_record(root, "editable")
+            self.assertIn("<p>Revised text.</p>", editor_record["items"][0]["editor_html"])
+
+    def test_update_post_imports_new_media_without_reusing_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first = root / "first.png"
+            second = root / "second.png"
+            first.write_bytes(b"first")
+            second.write_bytes(b"second")
+            create_post(
+                root,
+                slug="media-edit",
+                post_date="2026-12-15",
+                items=[{"type": "gallery", "media": [{"path": first}]}],
+            )
+
+            update_post(
+                root,
+                slug="media-edit",
+                timestamp="2026-12-15T00:00:00Z",
+                status="draft",
+                summary="",
+                items=[
+                    {
+                        "type": "gallery",
+                        "media": [
+                            {"file": "00001.png", "alt": ""},
+                            {"path": second, "alt": "Second"},
+                        ],
+                    }
+                ],
+            )
+
+            self.assertTrue((root / "content/media/vv/00001.png").is_file())
+            self.assertTrue((root / "content/media/vv/00002.png").is_file())
+            manifest = json.loads(
+                (root / "content/media/manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["last_allocated_id"], 2)
+
+    def test_update_post_rejects_media_owned_by_another_post(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            photo = root / "photo.png"
+            photo.write_bytes(b"image")
+            create_post(
+                root,
+                slug="first-owner",
+                post_date="2026-12-15",
+                items=[{"type": "gallery", "media": [{"path": photo}]}],
+            )
+            target = create_post(
+                root,
+                slug="second-owner",
+                post_date="2026-12-16",
+                items=[{"type": "text", "text": "Untouched."}],
+            )
+            original_text = target.read_text(encoding="utf-8")
+
+            with self.assertRaisesRegex(SourceError, "ownership does not match"):
+                update_post(
+                    root,
+                    slug="second-owner",
+                    timestamp="2026-12-16T00:00:00Z",
+                    status="draft",
+                    summary="",
+                    items=[
+                        {
+                            "type": "gallery",
+                            "media": [{"file": "00001.png", "alt": ""}],
+                        }
+                    ],
+                )
+
+            self.assertEqual(target.read_text(encoding="utf-8"), original_text)
+            self.assertFalse((root / ".author-history").exists())
+
+    def test_revision_restore_keeps_new_media_registered_and_ids_unreused(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first = root / "first.png"
+            second = root / "second.png"
+            third = root / "third.png"
+            first.write_bytes(b"first")
+            second.write_bytes(b"second")
+            third.write_bytes(b"third")
+            create_post(
+                root,
+                title="Original",
+                slug="restore-me",
+                post_date="2026-12-15",
+                items=[
+                    {"type": "text", "text": "Original text."},
+                    {"type": "gallery", "media": [{"path": first}]},
+                ],
+            )
+            update_post(
+                root,
+                slug="restore-me",
+                title="Edited",
+                timestamp="2026-12-16T00:00:00Z",
+                status="draft",
+                summary="",
+                items=[
+                    {"type": "text", "text": "Edited text."},
+                    {
+                        "type": "gallery",
+                        "media": [
+                            {"file": "00001.png"},
+                            {"path": second},
+                        ],
+                    },
+                ],
+            )
+            revision = get_post_history(root, "restore-me")[0]["revision"]
+
+            restored, current_revision = restore_post_revision(
+                root,
+                slug="restore-me",
+                revision=revision,
+            )
+
+            restored_post = parse_post(restored)
+            self.assertEqual(restored_post.title, "Original")
+            self.assertEqual(restored_post.subitems[0].text_html, "<p>Original text.</p>")
+            self.assertEqual(restored_post.subitems[1].media[0].filename, "00001.png")
+            self.assertTrue((root / ".author-history" / current_revision).is_dir())
+            manifest = json.loads(
+                (root / "content/media/manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["last_allocated_id"], 2)
+            self.assertEqual(
+                [asset["file"] for asset in manifest["assets"]],
+                ["00001.png", "00002.png"],
+            )
+            update_post(
+                root,
+                slug="restore-me",
+                timestamp="2026-12-15T00:00:00Z",
+                status="draft",
+                summary="",
+                items=[{"type": "gallery", "media": [{"path": third}]}],
+            )
+            latest = parse_post(next((root / "content/posts").glob("*-restore-me.txt")))
+            self.assertEqual(latest.subitems[0].media[0].filename, "00003.png")
+
+    def test_update_post_rejects_outdated_revision(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            create_post(
+                root,
+                title="Original",
+                slug="versioned",
+                post_date="2026-12-16",
+                items=[{"type": "text", "text": "Original text."}],
+            )
+            old_revision = get_post_record(root, "versioned")["_revision"]
+            update_post(
+                root,
+                slug="versioned",
+                title="Changed",
+                timestamp="2026-12-16T00:00:00Z",
+                status="draft",
+                summary="",
+                items=[{"type": "text", "text": "Changed text."}],
+            )
+
+            with self.assertRaisesRegex(SourceError, "changed since it was loaded"):
+                update_post(
+                    root,
+                    slug="versioned",
+                    title="Stale write",
+                    timestamp="2026-12-16T00:00:00Z",
+                    status="draft",
+                    summary="",
+                    items=[{"type": "text", "text": "Stale text."}],
+                    expected_revision=old_revision,
+                )
+            current = parse_post(next((root / "content/posts").glob("*.txt")))
+            self.assertEqual(current.title, "Changed")
+
+    def test_media_audit_reports_unregistered_and_unreferenced_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            photo = root / "photo.png"
+            photo.write_bytes(b"registered")
+            create_post(
+                root,
+                slug="audited",
+                post_date="2026-12-16",
+                items=[{"type": "gallery", "media": [{"path": photo}]}],
+            )
+            update_post(
+                root,
+                slug="audited",
+                timestamp="2026-12-16T00:00:00Z",
+                status="draft",
+                summary="",
+                items=[{"type": "text", "text": "No media now."}],
+            )
+            (root / "content/media/vv/99999.png").write_bytes(b"unregistered")
+
+            findings = audit_media(root)
+
+            self.assertEqual(
+                {finding["code"] for finding in findings},
+                {"unregistered-file", "unreferenced"},
+            )
+
     def test_create_post_imports_multiple_files_and_sanitizes_pasted_html(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -138,9 +406,12 @@ class AuthoringTests(unittest.TestCase):
             root = Path(temporary)
             oversized = root / "large.png"
             with oversized.open("wb") as handle:
-                handle.truncate(24_000_001)
+                handle.truncate(MAX_DEPLOYED_FILE_BYTES + 1)
 
-            with self.assertRaisesRegex(SourceError, "24000000-byte deployment limit"):
+            with self.assertRaisesRegex(
+                SourceError,
+                f"{MAX_DEPLOYED_FILE_BYTES}-byte deployment limit",
+            ):
                 create_post(
                     root,
                     title="Too large",

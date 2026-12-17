@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import shutil
@@ -9,8 +10,7 @@ from typing import Any
 import yaml
 
 from .config import load_config
-from .frontmatter import SourceError
-from .frontmatter import parse_timestamp
+from .frontmatter import SourceError, parse_timestamp, split_source
 from .limits import MAX_DEPLOYED_FILE_BYTES
 from .media import load_manifest
 from .parser import (
@@ -18,11 +18,50 @@ from .parser import (
     IMAGE_EXTENSIONS,
     MEDIA_FILENAME_PATTERN,
     parse_post,
+    render_markdown,
 )
 from .youtube import extract_youtube_video_id
 
 
 SLUG_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+class RevisionConflict(SourceError):
+    """Raised when an edit is based on an outdated post version."""
+
+
+def _revision_for(source: Path) -> str:
+    return hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+def _create_history_snapshot(
+    project_root: Path,
+    slug: str,
+    source: Path,
+    manifest_path: Path,
+) -> Path:
+    history_root = project_root / ".author-history"
+    history_root.mkdir(exist_ok=True)
+    history_dir = Path(tempfile.mkdtemp(prefix=f"{slug}-", dir=history_root))
+    try:
+        shutil.copy2(source, history_dir / source.name)
+        if manifest_path.exists():
+            shutil.copy2(manifest_path, history_dir / "manifest.json")
+        metadata = {
+            "revision": history_dir.name,
+            "slug": slug,
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "post_file": source.name,
+            "manifest_present": manifest_path.exists(),
+        }
+        (history_dir / "revision.json").write_text(
+            json.dumps(metadata, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    except Exception:
+        shutil.rmtree(history_dir, ignore_errors=True)
+        raise
+    return history_dir
 
 
 def _read_manifest(path: Path) -> tuple[dict[str, Any], dict[str, dict[str, str]]]:
@@ -323,3 +362,630 @@ def create_post(
         shutil.rmtree(stage_dir, ignore_errors=True)
 
     return destination
+
+
+def _post_paths(project_root: Path) -> tuple[Path, Path, Path]:
+    config_path = project_root / "config.toml"
+    configured_paths = (
+        load_config(project_root).get("paths", {}) if config_path.exists() else {}
+    )
+    return (
+        project_root / configured_paths.get("posts", "content/posts"),
+        project_root / configured_paths.get("media", "content/media/vv"),
+        project_root
+        / configured_paths.get("media_manifest", "content/media/manifest.json"),
+    )
+
+
+def _find_post(project_root: Path, slug: str) -> tuple[Path, Any]:
+    posts_dir, _, _ = _post_paths(project_root)
+    matches = []
+    for source in sorted(posts_dir.glob("*.txt")):
+        post = parse_post(source)
+        if post.slug == slug:
+            matches.append((source, post))
+    if not matches:
+        raise SourceError(f"post '{slug}' does not exist")
+    if len(matches) > 1:
+        raise SourceError(f"multiple post files use slug '{slug}'")
+    return matches[0]
+
+
+def _record_from_post(source: Path, post: Any) -> dict[str, Any]:
+    metadata, _ = split_source(source.read_text(encoding="utf-8"), source)
+    if "items" in metadata:
+        items = metadata["items"]
+    else:
+        items = []
+        if post.short_form.strip():
+            items.append(
+                {"type": "text", "title": "Short form", "text": post.short_form}
+            )
+        if post.long_form.strip():
+            items.append(
+                {"type": "text", "title": "Long form", "text": post.long_form}
+            )
+        if post.images:
+            items.append(
+                {
+                    "type": "gallery",
+                    "title": "Images",
+                    "media": [
+                        {"file": image.filename, "alt": image.alt}
+                        for image in post.images
+                    ],
+                }
+            )
+
+    return {
+        "title": post.title,
+        "slug": post.slug,
+        "_revision": _revision_for(source),
+        "timestamp": post.timestamp.isoformat(timespec="seconds").replace(
+            "+00:00", "Z"
+        ),
+        "status": post.status,
+        "summary": post.summary,
+        "items": items,
+    }
+
+
+def get_post_record(project_root: Path, slug: str) -> dict[str, Any]:
+    """Return an editable structured record for a post, converting legacy posts."""
+    source, post = _find_post(project_root, slug)
+    return _record_from_post(source, post)
+
+
+def get_post_editor_record(project_root: Path, slug: str) -> dict[str, Any]:
+    """Return a structured record with sanitized HTML suitable for the browser editor."""
+    source, post = _find_post(project_root, slug)
+    record = _record_from_post(source, post)
+    metadata, _ = split_source(source.read_text(encoding="utf-8"), source)
+    structured = "items" in metadata
+    for index, item in enumerate(record["items"]):
+        if item["type"] == "text":
+            if structured:
+                item["editor_html"] = post.subitems[index].text_html
+            else:
+                item["editor_html"] = render_markdown(item["text"])
+        elif item["type"] == "youtube":
+            item["video_url"] = (
+                f"https://www.youtube.com/watch?v={item['video_id']}"
+            )
+    return record
+
+
+def _validate_existing_media(
+    filename: Any,
+    *,
+    expected_kind: str,
+    slug: str,
+    media_dir: Path,
+    registered_assets: dict[str, dict[str, str]],
+) -> str:
+    if (
+        not isinstance(filename, str)
+        or MEDIA_FILENAME_PATTERN.fullmatch(filename) is None
+    ):
+        raise SourceError(f"{filename!r}: media references must use an ID filename")
+    registered = registered_assets.get(filename)
+    if registered is None:
+        raise SourceError(f"{filename}: media is not registered in the manifest")
+    if registered["type"] != expected_kind or registered["post"] != slug:
+        raise SourceError(f"{filename}: media type or post ownership does not match")
+    if not (media_dir / filename).is_file():
+        raise SourceError(f"{media_dir / filename}: media file does not exist")
+    return filename
+
+
+def update_post(
+    project_root: Path,
+    *,
+    slug: str,
+    title: str | None = None,
+    timestamp: str | datetime,
+    status: str,
+    summary: str,
+    items: list[dict[str, Any]],
+    expected_revision: str | None = None,
+) -> Path:
+    """Atomically update a post while preserving its slug and media ID history."""
+    if not isinstance(slug, str) or SLUG_PATTERN.fullmatch(slug) is None:
+        raise SourceError("slug may contain only lowercase letters, digits, and hyphens")
+    source, _ = _find_post(project_root, slug)
+    if expected_revision is not None and _revision_for(source) != expected_revision:
+        raise RevisionConflict(
+            "The post changed since it was loaded; reload or export it before editing."
+        )
+    if title is None:
+        title = ""
+    if not isinstance(title, str):
+        raise SourceError("title must be a string")
+    if not isinstance(summary, str):
+        raise SourceError("summary must be a string")
+    if not isinstance(status, str) or status not in {"published", "draft"}:
+        raise SourceError("status must be 'published' or 'draft'")
+    if not isinstance(items, list) or not items:
+        raise SourceError("a post requires at least one item")
+
+    parsed_timestamp = parse_timestamp(timestamp, None, source)
+    posts_dir, media_dir, manifest_path = _post_paths(project_root)
+    media_dir.mkdir(parents=True, exist_ok=True)
+    manifest, registered_assets = _read_manifest(manifest_path)
+    last_id = max(
+        (int(filename.split(".", 1)[0]) for filename in registered_assets),
+        default=0,
+    )
+    for existing in media_dir.iterdir():
+        if existing.is_file() and (
+            match := re.fullmatch(r"([0-9]{5})\.[A-Za-z0-9]+", existing.name)
+        ):
+            last_id = max(last_id, int(match.group(1)))
+    last_id = max(last_id, manifest.get("last_allocated_id", 0))
+
+    normalized_items: list[dict[str, Any]] = []
+    staged_assets: list[tuple[Path, str, dict[str, str]]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise SourceError("every post item must be a mapping")
+        kind = item.get("type")
+        item_title = item.get("title", "")
+        if item_title is None:
+            item_title = ""
+        if not isinstance(item_title, str):
+            raise SourceError("item 'title' must be a string")
+        item_title = item_title.strip()
+
+        if kind == "text":
+            has_text = "text" in item
+            has_html = "html" in item
+            if has_text == has_html:
+                raise SourceError("text items require exactly one of 'text' or 'html'")
+            key = "text" if has_text else "html"
+            content = item[key]
+            if not isinstance(content, str) or not content.strip():
+                raise SourceError(f"text item '{key}' cannot be empty")
+            normalized = {"type": "text", key: content}
+            if item_title:
+                normalized["title"] = item_title
+            normalized_items.append(normalized)
+            continue
+
+        if kind == "youtube":
+            normalized = {
+                "type": "youtube",
+                "video_id": extract_youtube_video_id(
+                    item.get("video_id"),
+                    f"post '{slug}' YouTube item",
+                ),
+            }
+            if item_title:
+                normalized["title"] = item_title
+            normalized_items.append(normalized)
+            continue
+
+        if kind == "gallery":
+            media = item.get("media")
+            if not isinstance(media, list) or not media:
+                raise SourceError("gallery items require a non-empty media list")
+            normalized = {"type": "gallery", "media": []}
+            for entry in media:
+                if not isinstance(entry, dict):
+                    raise SourceError("gallery media entries must be mappings")
+                alt = entry.get("alt", "")
+                if not isinstance(alt, str):
+                    raise SourceError("gallery image alt text must be a string")
+                alt = alt.strip()
+                if "file" in entry and "path" not in entry:
+                    filename = _validate_existing_media(
+                        entry["file"],
+                        expected_kind="image",
+                        slug=slug,
+                        media_dir=media_dir,
+                        registered_assets=registered_assets,
+                    )
+                else:
+                    temporary_item = {
+                        "type": "gallery",
+                        "title": item_title,
+                        "media": [{"path": entry.get("path"), "alt": alt}],
+                    }
+                    imported, staged, last_id = _allocate_media(
+                        temporary_item, slug, last_id
+                    )
+                    filename = imported["media"][0]["file"]
+                    staged_assets.extend(staged)
+                normalized["media"].append({"file": filename, "alt": alt})
+        elif kind in {"audio", "document"}:
+            expected_kind = "audio" if kind == "audio" else "document"
+            if "file" in item and "path" not in item:
+                filename = _validate_existing_media(
+                    item["file"],
+                    expected_kind=expected_kind,
+                    slug=slug,
+                    media_dir=media_dir,
+                    registered_assets=registered_assets,
+                )
+            else:
+                imported, staged, last_id = _allocate_media(item, slug, last_id)
+                filename = imported["file"]
+                staged_assets.extend(staged)
+            normalized = {"type": kind, "file": filename}
+        else:
+            raise SourceError(f"unsupported post item type: {kind}")
+
+        if item_title:
+            normalized["title"] = item_title
+        normalized_items.append(normalized)
+
+    timestamp_text = parsed_timestamp.isoformat(timespec="seconds").replace(
+        "+00:00", "Z"
+    )
+    metadata: dict[str, Any] = {
+        "date": parsed_timestamp.date().isoformat(),
+        "timestamp": timestamp_text,
+        "slug": slug,
+        "status": status,
+        "summary": summary.strip(),
+        "items": normalized_items,
+    }
+    if title.strip():
+        metadata["title"] = title.strip()
+    post_text = (
+        f"---\n{yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True).strip()}\n---\n"
+    )
+
+    manifest["last_allocated_id"] = last_id
+    manifest["assets"].extend(asset for _, _, asset in staged_assets)
+    staged_manifest_text = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+    destination = posts_dir / f"{parsed_timestamp.date().isoformat()}-{slug}.txt"
+    if destination != source and destination.exists():
+        raise SourceError(f"{destination}: post file already exists")
+
+    stage_dir = Path(tempfile.mkdtemp(prefix=".authoring-", dir=project_root))
+    history_dir: Path | None = None
+    try:
+        stage_post = stage_dir / "post.txt"
+        stage_manifest = stage_dir / "manifest.json"
+        manifest_backup = stage_dir / "manifest.backup"
+        stage_media_dir = stage_dir / "media"
+        stage_media_dir.mkdir()
+        stage_post.write_text(post_text, encoding="utf-8")
+        stage_manifest.write_text(staged_manifest_text, encoding="utf-8")
+        parse_post(stage_post)
+
+        for media_source, filename, _ in staged_assets:
+            staged_file = stage_media_dir / filename
+            shutil.copyfile(media_source, staged_file)
+            if staged_file.stat().st_size > MAX_DEPLOYED_FILE_BYTES:
+                raise SourceError(
+                    f"{media_source}: copied file exceeds the "
+                    f"{MAX_DEPLOYED_FILE_BYTES}-byte deployment limit"
+                )
+            if (media_dir / filename).exists():
+                raise SourceError(f"{media_dir / filename}: media ID is already in use")
+
+        history_dir = _create_history_snapshot(
+            project_root,
+            slug,
+            source,
+            manifest_path,
+        )
+        if manifest_path.exists():
+            shutil.copy2(manifest_path, manifest_backup)
+        else:
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+
+        committed_media: list[Path] = []
+        manifest_committed = False
+        post_committed = False
+        try:
+            for _, filename, _ in staged_assets:
+                target = media_dir / filename
+                staged_file = stage_media_dir / filename
+                if target.exists():
+                    raise SourceError(f"{target}: media ID is already in use")
+                staged_file.replace(target)
+                committed_media.append(target)
+            stage_manifest.replace(manifest_path)
+            manifest_committed = True
+            if (
+                expected_revision is not None
+                and _revision_for(source) != expected_revision
+            ):
+                raise RevisionConflict(
+                    "The post changed while saving; reload or export it before editing."
+                )
+            stage_post.replace(destination)
+            post_committed = True
+            if destination != source:
+                source.replace(history_dir / source.name)
+        except Exception:
+            if post_committed and destination.exists():
+                destination.unlink()
+            if manifest_committed:
+                if manifest_backup.exists():
+                    manifest_backup.replace(manifest_path)
+                elif manifest_path.exists():
+                    manifest_path.unlink()
+            for path in committed_media:
+                if path.exists():
+                    path.unlink()
+            raise
+    except Exception:
+        if history_dir is not None and history_dir.exists():
+            shutil.rmtree(history_dir, ignore_errors=True)
+        raise
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+
+    return destination
+
+
+def get_post_history(project_root: Path, slug: str) -> list[dict[str, str]]:
+    if not isinstance(slug, str) or SLUG_PATTERN.fullmatch(slug) is None:
+        raise SourceError("slug may contain only lowercase letters, digits, and hyphens")
+    history_root = project_root / ".author-history"
+    if not history_root.exists():
+        return []
+
+    revisions = []
+    for history_dir in history_root.glob(f"{slug}-*"):
+        if not history_dir.is_dir() or history_dir.is_symlink():
+            continue
+        post_files = sorted(history_dir.glob("*.txt"))
+        if len(post_files) != 1:
+            raise SourceError(f"{history_dir}: revision must contain one post file")
+        post = parse_post(post_files[0])
+        if post.slug != slug:
+            raise SourceError(f"{history_dir}: revision belongs to another post")
+
+        metadata_path = history_dir / "revision.json"
+        if metadata_path.exists():
+            try:
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise SourceError(
+                    f"{metadata_path}: unable to read revision info"
+                ) from exc
+            if not isinstance(metadata, dict) or metadata.get("slug") != slug:
+                raise SourceError(f"{metadata_path}: revision metadata is invalid")
+            created_at = metadata.get("created_at")
+            if not isinstance(created_at, str):
+                raise SourceError(f"{metadata_path}: revision time is invalid")
+        else:
+            created_at = datetime.fromtimestamp(
+                history_dir.stat().st_mtime,
+                tz=timezone.utc,
+            ).isoformat(timespec="seconds")
+
+        revisions.append(
+            {
+                "revision": history_dir.name,
+                "created_at": created_at,
+                "title": post.title or post.slug,
+                "timestamp": post.timestamp.isoformat(timespec="seconds"),
+                "post_file": post_files[0].name,
+            }
+        )
+    return sorted(revisions, key=lambda value: value["created_at"], reverse=True)
+
+
+def restore_post_revision(
+    project_root: Path,
+    *,
+    slug: str,
+    revision: str,
+) -> tuple[Path, str]:
+    if not isinstance(slug, str) or SLUG_PATTERN.fullmatch(slug) is None:
+        raise SourceError("slug may contain only lowercase letters, digits, and hyphens")
+    if (
+        not isinstance(revision, str)
+        or Path(revision).name != revision
+        or not revision.startswith(f"{slug}-")
+    ):
+        raise SourceError("revision ID is invalid")
+
+    history_root = project_root / ".author-history"
+    revision_dir = history_root / revision
+    if revision_dir.is_symlink() or not revision_dir.is_dir():
+        raise SourceError(f"revision '{revision}' does not exist")
+    if revision_dir.resolve().parent != history_root.resolve():
+        raise SourceError("revision path is outside the history directory")
+    history = get_post_history(project_root, slug)
+    if not any(entry["revision"] == revision for entry in history):
+        raise SourceError(f"revision '{revision}' does not exist")
+
+    snapshot_files = sorted(revision_dir.glob("*.txt"))
+    if len(snapshot_files) != 1:
+        raise SourceError(f"{revision_dir}: revision must contain one post file")
+    snapshot_post = parse_post(snapshot_files[0])
+    snapshot_text = snapshot_files[0].read_text(encoding="utf-8")
+    posts_dir, media_dir, manifest_path = _post_paths(project_root)
+    media_dir.mkdir(parents=True, exist_ok=True)
+    current_source, _ = _find_post(project_root, slug)
+    destination = posts_dir / f"{snapshot_post.date.isoformat()}-{slug}.txt"
+    if destination != current_source and destination.exists():
+        raise SourceError(f"{destination}: post file already exists")
+
+    snapshot_manifest_path = revision_dir / "manifest.json"
+    restored_manifest, restored_assets = _read_manifest(snapshot_manifest_path)
+    current_manifest, current_assets = _read_manifest(manifest_path)
+    known_files = set(restored_assets)
+    restored_manifest["assets"].extend(
+        asset
+        for asset in current_manifest["assets"]
+        if asset["file"] not in known_files
+    )
+    max_file_id = max(
+        (
+            int(match.group(1))
+            for existing in media_dir.iterdir()
+            if existing.is_file()
+            and (match := re.fullmatch(r"([0-9]{5})\.[A-Za-z0-9]+", existing.name))
+        ),
+        default=0,
+    )
+    restored_manifest["last_allocated_id"] = max(
+        restored_manifest.get("last_allocated_id", 0),
+        current_manifest.get("last_allocated_id", 0),
+        max_file_id,
+    )
+
+    for subitem in snapshot_post.subitems:
+        if subitem.kind == "gallery":
+            for media in subitem.media:
+                _validate_existing_media(
+                    media.filename,
+                    expected_kind="image",
+                    slug=slug,
+                    media_dir=media_dir,
+                    registered_assets={**current_assets, **restored_assets},
+                )
+        elif subitem.kind in {"audio", "document"}:
+            expected_kind = "audio" if subitem.kind == "audio" else "document"
+            _validate_existing_media(
+                subitem.filename,
+                expected_kind=expected_kind,
+                slug=slug,
+                media_dir=media_dir,
+                registered_assets={**current_assets, **restored_assets},
+            )
+
+    stage_dir = Path(tempfile.mkdtemp(prefix=".authoring-restore-", dir=project_root))
+    history_dir: Path | None = None
+    try:
+        stage_post = stage_dir / "post.txt"
+        stage_manifest = stage_dir / "manifest.json"
+        manifest_backup = stage_dir / "manifest.backup"
+        stage_post.write_text(snapshot_text, encoding="utf-8")
+        stage_manifest.write_text(
+            json.dumps(restored_manifest, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        parse_post(stage_post)
+        _read_manifest(stage_manifest)
+
+        history_dir = _create_history_snapshot(
+            project_root,
+            slug,
+            current_source,
+            manifest_path,
+        )
+        if manifest_path.exists():
+            shutil.copy2(manifest_path, manifest_backup)
+        else:
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+
+        manifest_committed = False
+        post_committed = False
+        try:
+            stage_manifest.replace(manifest_path)
+            manifest_committed = True
+            stage_post.replace(destination)
+            post_committed = True
+            if destination != current_source:
+                current_source.replace(history_dir / current_source.name)
+        except Exception:
+            if post_committed and destination.exists():
+                destination.unlink()
+            if manifest_committed:
+                if manifest_backup.exists():
+                    manifest_backup.replace(manifest_path)
+                elif manifest_path.exists():
+                    manifest_path.unlink()
+            raise
+    except Exception:
+        if history_dir is not None and history_dir.exists():
+            shutil.rmtree(history_dir, ignore_errors=True)
+        raise
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+
+    return destination, history_dir.name
+
+
+def audit_media(project_root: Path) -> list[dict[str, str]]:
+    posts_dir, media_dir, manifest_path = _post_paths(project_root)
+    _, registered_assets = _read_manifest(manifest_path)
+    posts = [parse_post(source) for source in sorted(posts_dir.glob("*.txt"))]
+    post_slugs = {post.slug for post in posts}
+    references: dict[str, list[tuple[str, str]]] = {}
+    for post in posts:
+        for item in post.subitems:
+            if item.kind == "gallery":
+                items = [(media.filename, "image") for media in item.media]
+            elif item.kind in {"audio", "document"}:
+                items = [(item.filename, item.kind)]
+            else:
+                items = []
+            for filename, kind in items:
+                if MEDIA_FILENAME_PATTERN.fullmatch(filename):
+                    references.setdefault(filename, []).append((post.slug, kind))
+
+    findings: list[dict[str, str]] = []
+    actual_files = (
+        {path.name for path in media_dir.iterdir() if path.is_file()}
+        if media_dir.exists()
+        else set()
+    )
+    for filename in sorted(actual_files - registered_assets.keys()):
+        findings.append(
+            {
+                "code": "unregistered-file",
+                "file": filename,
+                "message": f"{filename} exists in the media directory but is not registered.",
+            }
+        )
+    for filename, asset in sorted(registered_assets.items()):
+        if filename not in actual_files:
+            findings.append(
+                {
+                    "code": "missing-file",
+                    "file": filename,
+                    "message": f"{filename} is registered but its media file is missing.",
+                }
+            )
+        if asset["post"] not in post_slugs:
+            findings.append(
+                {
+                    "code": "missing-owner",
+                    "file": filename,
+                    "message": f"{filename} is owned by missing post '{asset['post']}'.",
+                }
+            )
+        if filename not in references:
+            findings.append(
+                {
+                    "code": "unreferenced",
+                    "file": filename,
+                    "message": f"{filename} is registered but not referenced by a post.",
+                }
+            )
+    for filename, post_references in sorted(references.items()):
+        asset = registered_assets.get(filename)
+        if asset is None:
+            findings.append(
+                {
+                    "code": "unregistered-reference",
+                    "file": filename,
+                    "message": (
+                        f"Post '{post_references[0][0]}' references "
+                        f"unregistered {filename}."
+                    ),
+                }
+            )
+            continue
+        for slug, kind in post_references:
+            if asset["post"] != slug or asset["type"] != kind:
+                findings.append(
+                    {
+                        "code": "ownership-mismatch",
+                        "file": filename,
+                        "message": (
+                            f"Post '{slug}' references {filename} as {kind}, but the "
+                            f"manifest assigns it to '{asset['post']}' as {asset['type']}."
+                        ),
+                    }
+                )
+    return sorted(findings, key=lambda finding: (finding["file"], finding["code"]))

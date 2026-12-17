@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Revision history — Author</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='author.css') }}">
+  </head>
+  <body>
+    <header>
+      <h1>Revision history</h1>
+      <p>Saved versions of {{ slug }} in {{ project_root }}.</p>
+      <nav class="app-nav" aria-label="Author pages">
+        <a href="{{ url_for('edit_post_page', slug=slug) }}">Edit post</a>
+        <a href="/posts">Browse existing posts</a>
+        <a href="/media">Media audit</a>
+      </nav>
+    </header>
+    <main>
+      <p>Restoring replaces the current post and manifest. The current state is
+        saved as another revision, and media IDs are never made available again.</p>
+      <ol class="post-library">
+        {% for revision in revisions %}
+        <li>
+          <article>
+            <h2>{{ revision.title }}</h2>
+            <p>
+              <time datetime="{{ revision.created_at }}">{{ revision.created_at }}</time>
+              <code>{{ revision.revision }}</code>
+            </p>
+            <form method="post" action="{{ url_for('restore_history_page', slug=slug, revision=revision.revision) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <label>
+                <input type="checkbox" name="confirm" value="yes" required>
+                Restore this revision and replace the current post
+              </label>
+              <button type="submit">Restore revision</button>
+            </form>
+          </article>
+        </li>
+        {% else %}
+        <li>No saved revisions for this post.</li>
+        {% endfor %}
+      </ol>
+    </main>
+  </body>
+</html>
