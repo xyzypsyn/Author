@@ -14,13 +14,13 @@
       {% if site.email or site.phone %}
       <nav class="site-contact" aria-label="Contact">
         {% if site.email %}
-        <a href="mailto:{{ site.email }}">Email</a>
+        <a href="mailto:{{ site.email }}">{{ site.email }}</a>
         {% endif %}
         {% if site.email and site.phone %}
-        <span class="contact-separator" aria-hidden="true">:::</span>
+        <span class="contact-separator" aria-hidden="true">·</span>
         {% endif %}
         {% if site.phone %}
-        <a href="tel:{{ site.phone }}">Call</a>
+        <a href="tel:{{ site.phone | urlencode }}">{{ site.phone }}</a>
         {% endif %}
       </nav>
       {% endif %}

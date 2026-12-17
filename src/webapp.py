@@ -320,6 +320,8 @@ def create_app(project_root: Path) -> Flask:
                 project_name=request.form.get("project_name", ""),
                 branch=request.form.get("branch", ""),
                 site_title=request.form.get("site_title"),
+                email=request.form.get("email"),
+                phone=request.form.get("phone"),
                 dark_mode=dark_mode,
             )
         except (SourceError, OSError, ValueError) as exc:

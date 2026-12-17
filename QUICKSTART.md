@@ -37,10 +37,10 @@ directly with `.venv/bin/author --gui`.
 ## Set up your site
 
 Use **Settings** in Author to set the site title shown in the generated page
-header and browser tab. Settings also lets you choose the build output folder,
-dark mode, and optional Cloudflare Pages deployment details. Changes are saved
-to the selected site's `config.toml`; site appearance changes apply on the next
-build.
+header and browser tab, and optional email and phone links shown in the top
+bar. Settings also lets you choose the build output folder, dark mode, and
+optional Cloudflare Pages deployment details. Changes are saved to the selected
+site's `config.toml`; site appearance changes apply on the next build.
 
 In the editor, create an entry and add text or media. Keep its status as
 **Draft** while composing; drafts appear in the local preview but are excluded

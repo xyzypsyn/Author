@@ -24,6 +24,8 @@ class BuilderTests(unittest.TestCase):
                 """[site]
 title = "Test journal"
 language = "en"
+email = "hello@example.test"
+phone = "+1 555 010 1234"
 
 [paths]
 posts = "content/posts"
@@ -144,6 +146,12 @@ Draft details.
             self.assertIn('<details class="post-entry" open>', output)
             self.assertIn('<details class="post-entry" open>', output[earlier_position:])
             self.assertIn('data-theme="light"', output)
+            self.assertIn(
+                'href="mailto:hello@example.test">hello@example.test</a>', output
+            )
+            self.assertIn(
+                'href="tel:%2B1%20555%20010%201234">+1 555 010 1234</a>', output
+            )
             self.assertNotIn("unpublished-draft", output)
             item_positions = [
                 output.index('class="subitem subitem--text"'),

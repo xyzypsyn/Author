@@ -43,6 +43,28 @@
             autocomplete="off"
           >
           <p>Shown in the generated site's browser title and page header.</p>
+          <label for="site-email">Email address</label>
+          <input
+            id="site-email"
+            name="email"
+            type="email"
+            value="{{ settings.email }}"
+            maxlength="254"
+            autocomplete="email"
+          >
+          <label for="site-phone">Phone number</label>
+          <input
+            id="site-phone"
+            name="phone"
+            type="tel"
+            value="{{ settings.phone }}"
+            maxlength="40"
+            autocomplete="tel"
+          >
+          <p>
+            Optional contact links appear in the generated site's top bar.
+            Leave either blank to hide that link.
+          </p>
         </fieldset>
 
         <fieldset>

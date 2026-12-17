@@ -58,6 +58,24 @@ def project_settings(project_root: Path) -> dict[str, Any]:
         or len(site_title.strip()) > 120
     ):
         raise SourceError("config.toml: site.title must contain 1 to 120 characters")
+    email = site.get("email", "")
+    phone = site.get("phone", "")
+    if (
+        not isinstance(email, str)
+        or len(email) > 254
+        or any(ord(ch) < 32 for ch in email)
+    ):
+        raise SourceError(
+            "config.toml: site.email must be valid text of at most 254 characters"
+        )
+    if (
+        not isinstance(phone, str)
+        or len(phone) > 40
+        or any(ord(ch) < 32 for ch in phone)
+    ):
+        raise SourceError(
+            "config.toml: site.phone must be valid text of at most 40 characters"
+        )
     dark_mode = site.get("dark_mode", False)
     if not isinstance(dark_mode, bool):
         raise SourceError("config.toml: site.dark_mode must be a boolean")
@@ -68,6 +86,8 @@ def project_settings(project_root: Path) -> dict[str, Any]:
     return {
         "project_dir": str(project_root.resolve()),
         "site_title": site_title,
+        "email": email,
+        "phone": phone,
         "output": paths.get("output", "build"),
         "pages_enabled": deploy.get("provider") == "cloudflare_pages",
         "project_name": deploy.get("project_name", ""),
@@ -97,6 +117,8 @@ def save_project_settings(
     project_name: str,
     branch: str,
     site_title: str | None = None,
+    email: str | None = None,
+    phone: str | None = None,
     dark_mode: bool | None = None,
 ) -> dict[str, Any]:
     root = project_root.resolve()
@@ -115,6 +137,17 @@ def save_project_settings(
         ):
             raise SourceError("Site title must contain 1 to 120 characters")
         site_title = site_title.strip()
+
+    contacts: dict[str, str | None] = {}
+    for key, value, limit in (("email", email, 254), ("phone", phone, 40)):
+        if value is not None:
+            if not isinstance(value, str) or len(value.strip()) > limit or any(
+                ord(ch) < 32 for ch in value
+            ):
+                raise SourceError(
+                    f"Site {key} must be valid text of at most {limit} characters"
+                )
+            contacts[key] = value.strip() or None
 
     original_config = load_config(root)
     candidate_config = copy.deepcopy(original_config)
@@ -154,6 +187,16 @@ def save_project_settings(
         if not isinstance(site_table, Table):
             raise SourceError("config.toml: project requires a [site] table")
         site_table["title"] = site_title
+
+    if contacts:
+        site_table = document.get("site")
+        if not isinstance(site_table, Table):
+            raise SourceError("config.toml: project requires a [site] table")
+        for key, value in contacts.items():
+            if value is None:
+                site_table.pop(key, None)
+            else:
+                site_table[key] = value
 
     paths_table = document.get("paths")
     if not isinstance(paths_table, Table):

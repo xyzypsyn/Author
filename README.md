@@ -86,9 +86,11 @@ generated subitem components, and call the build rather than writing its own
 HTML. Human-readable dates are displayed as `MM-DD-YY`; post IDs and
 filenames retain full ISO dates to avoid ambiguity.
 
-The site title is configured in `[site]` in `config.toml`. Optional `email` and
-`phone` values add mail and call links to the header; leave them unset if the
-site should not publish contact details.
+Set the site title, email address, and phone number on Author's Settings page.
+The title appears in the page header and browser tab; optional email and phone
+values add contact links to the generated site's top bar. Leave either contact
+field blank to omit its link. These values are saved in `[site]` in
+`config.toml`.
 
 ## Commands
 

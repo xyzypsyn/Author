@@ -36,11 +36,15 @@ output = "build"
                 project_name="f21p",
                 branch="main",
                 site_title="A New Journal",
+                email="hello@example.test",
+                phone="+1 555 010 1234",
             )
 
             config = tomllib.loads((root / "config.toml").read_text(encoding="utf-8"))
             self.assertEqual(config["paths"]["output"], "dist/site")
             self.assertEqual(config["site"]["title"], "A New Journal")
+            self.assertEqual(config["site"]["email"], "hello@example.test")
+            self.assertEqual(config["site"]["phone"], "+1 555 010 1234")
             self.assertEqual(
                 config["deploy"],
                 {
@@ -51,6 +55,8 @@ output = "build"
             )
             self.assertEqual(settings["project_name"], "f21p")
             self.assertEqual(settings["site_title"], "A New Journal")
+            self.assertEqual(settings["email"], "hello@example.test")
+            self.assertEqual(settings["phone"], "+1 555 010 1234")
             self.assertTrue(settings["pages_enabled"])
 
     def test_disabling_pages_removes_only_cloudflare_settings(self) -> None:
@@ -120,6 +126,35 @@ output = "build"
 
             disabled = save_site_dark_mode(root, False)
             self.assertFalse(disabled["dark_mode"])
+
+    def test_blank_contact_settings_remove_top_bar_links(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_project(Path(temporary))
+            save_project_settings(
+                root,
+                output="build",
+                pages_enabled=False,
+                project_name="",
+                branch="",
+                email="hello@example.test",
+                phone="555-0100",
+            )
+
+            settings = save_project_settings(
+                root,
+                output="build",
+                pages_enabled=False,
+                project_name="",
+                branch="",
+                email="",
+                phone="",
+            )
+
+            config = tomllib.loads((root / "config.toml").read_text(encoding="utf-8"))
+            self.assertNotIn("email", config["site"])
+            self.assertNotIn("phone", config["site"])
+            self.assertEqual(settings["email"], "")
+            self.assertEqual(settings["phone"], "")
 
 
 if __name__ == "__main__":
