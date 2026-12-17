@@ -40,6 +40,7 @@ from .image_import import normalize_image
 from .limits import MAX_DEPLOYED_FILE_BYTES
 from .parser import parse_post
 from .site_settings import project_settings, save_project_settings
+from .workspaces import APPLICATION_ROOT
 from .youtube import extract_youtube_video_id
 
 
@@ -117,8 +118,8 @@ def create_app(project_root: Path) -> Flask:
     project_root = project_root.resolve()
     app = Flask(
         __name__,
-        template_folder=str(project_root / "templates"),
-        static_folder=str(project_root / "authoring_static"),
+        template_folder=str(APPLICATION_ROOT / "templates"),
+        static_folder=str(APPLICATION_ROOT / "authoring_static"),
         static_url_path="/authoring-static",
     )
     app.secret_key = secrets.token_bytes(32)

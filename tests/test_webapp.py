@@ -25,6 +25,14 @@ class WebAuthoringTests(unittest.TestCase):
             shutil.copytree(PROJECT_ROOT / "templates", root / "templates")
             shutil.copytree(PROJECT_ROOT / "static", root / "static")
             shutil.copytree(PROJECT_ROOT / "authoring_static", root / "authoring_static")
+            (root / "templates/author.html.jinja").write_text(
+                "Stale site-local Author UI",
+                encoding="utf-8",
+            )
+            (root / "authoring_static/posts.js").write_text(
+                "Stale site-local Author script",
+                encoding="utf-8",
+            )
             (root / "config.toml").write_text(
                 """[site]
 title = "Test journal"
@@ -61,6 +69,7 @@ branch = "main"
             self.assertIn(b"Add YouTube video", page.data)
             self.assertIn(b"Build published site", page.data)
             self.assertIn(b"Build and open site", page.data)
+            self.assertNotIn(b"Stale site-local Author UI", page.data)
             self.assertIn(b"Deploy to Cloudflare Pages", page.data)
             self.assertIn(b'aria-live="polite"', page.data)
             self.assertIn(
@@ -353,6 +362,7 @@ branch = "main"
             posts_script = client.get("/authoring-static/posts.js")
             self.assertEqual(posts_script.status_code, 200)
             self.assertIn(b"window.confirm", posts_script.data)
+            self.assertNotIn(b"Stale site-local Author script", posts_script.data)
 
             unauthorized_preview = client.post("/api/built-site-preview")
             self.assertEqual(unauthorized_preview.status_code, 403)

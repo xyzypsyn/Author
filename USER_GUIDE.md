@@ -12,6 +12,11 @@ source. It writes posts, media, revision snapshots, and build output only in
 the selected site project. If configured, Author can call Wrangler to deploy
 the built output to Cloudflare Pages after an explicit confirmation.
 
+The browser authoring interface loads its templates and scripts from the
+program checkout, so updating and restarting Author updates its controls.
+The selected site's templates and static files continue to control the
+generated website.
+
 For a blog that should not be pushed to the program repository, keep two
 directories:
 
