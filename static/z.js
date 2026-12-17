@@ -1,25 +1,42 @@
 (() => {
-  const postDetails = Array.from(document.querySelectorAll(".post-entry"));
-  const toggleAllPostsButton = document.querySelector("#toggle-all-posts");
+  const postList = document.querySelector("#post-list");
+  const loadOlderLink = document.querySelector("#load-older");
+  const loadStatus = document.querySelector("#load-status");
 
-  if (toggleAllPostsButton && postDetails.length) {
-    const updateToggleAllButton = () => {
-      const allOpen = postDetails.every((details) => details.open);
-      toggleAllPostsButton.textContent = allOpen ? "Close all posts" : "Open all posts";
-      toggleAllPostsButton.setAttribute("aria-expanded", String(allOpen));
-    };
+  if (postList && loadOlderLink) {
+    loadOlderLink.addEventListener("click", async (event) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      event.preventDefault();
+      if (loadOlderLink.getAttribute("aria-busy") === "true") return;
 
-    toggleAllPostsButton.addEventListener("click", () => {
-      const shouldOpen = postDetails.some((details) => !details.open);
-      postDetails.forEach((details) => {
-        details.open = shouldOpen;
-      });
-      updateToggleAllButton();
+      loadOlderLink.setAttribute("aria-busy", "true");
+      if (loadStatus) loadStatus.textContent = "Loading older posts…";
+      try {
+        const response = await fetch(loadOlderLink.href);
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const olderPosts = page.querySelectorAll("#post-list > .post");
+        if (!olderPosts.length) throw new Error("The archive page contains no posts.");
+        postList.append(...Array.from(olderPosts));
+
+        const nextLink = page.querySelector("#load-older");
+        if (nextLink) {
+          loadOlderLink.href = nextLink.href;
+        } else {
+          loadOlderLink.remove();
+        }
+        if (loadStatus) {
+          loadStatus.textContent = `Loaded ${olderPosts.length} older post${olderPosts.length === 1 ? "" : "s"}.`;
+        }
+      } catch {
+        if (loadStatus) loadStatus.textContent = "Could not load posts. Use the link to open the archive page.";
+        window.location.assign(loadOlderLink.href);
+      } finally {
+        loadOlderLink.removeAttribute("aria-busy");
+      }
     });
-    postDetails.forEach((details) => {
-      details.addEventListener("toggle", updateToggleAllButton);
-    });
-    updateToggleAllButton();
   }
 
   const dialog = document.querySelector("#lightbox");
@@ -38,8 +55,12 @@
     if (!gallery.length) return;
     currentIndex = (index + gallery.length) % gallery.length;
     const selected = gallery[currentIndex];
-    image.src = selected.currentSrc || selected.src;
+    const originalSource = selected.currentSrc || selected.src;
+    image.src = originalSource;
     image.alt = selected.alt;
+    const downloadLink = dialog.querySelector(".lightbox-download");
+    downloadLink.href = originalSource;
+    downloadLink.download = selected.getAttribute("src")?.split("/").pop() || "image";
     counter.textContent = `${currentIndex + 1} / ${gallery.length}`;
     const multiple = gallery.length > 1;
     counter.hidden = !multiple;
@@ -78,9 +99,9 @@
       event.preventDefault();
       showImage(currentIndex + 1);
     } else if (event.key === "Tab") {
-      const buttons = Array.from(dialog.querySelectorAll("button:not([hidden])"));
-      const first = buttons[0];
-      const last = buttons[buttons.length - 1];
+      const controls = Array.from(dialog.querySelectorAll("a[href], button:not([hidden])"));
+      const first = controls[0];
+      const last = controls[controls.length - 1];
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();

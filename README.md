@@ -1,9 +1,10 @@
 # Static Site Generator
 
 A local-first Python tool for turning dated post records and local media into a
-consistent static journal. The build creates one `index.html` with a native
-`<details>` entry per post. Each entry contains an ordered list of uniform
-subitems, rendered from structured source rather than hand-maintained HTML.
+consistent static journal. The build creates an `index.html` with the five
+newest posts and generates static archive pages for older posts. Each entry
+contains ordered subitems rendered from structured source rather than
+hand-maintained HTML.
 
 ## Set up, build, and test
 
@@ -16,10 +17,11 @@ python3.12 -m venv .venv
 ```
 
 Generated files go to `build/`; only this directory should be deployed. The
-newest published post is initially open. The page has a compact journal
-header, consistent date disclosures, grouped image galleries with a keyboard
-operable lightbox, and native audio controls. Posts remain readable without
-JavaScript.
+five newest published posts appear on the front page. “Load older posts” fetches
+the next static archive page without a backend; without JavaScript, the same
+link opens that archive page normally. The page has a compact journal header,
+grouped image galleries with a keyboard-operable lightbox, and native audio
+controls.
 
 ## Post format
 

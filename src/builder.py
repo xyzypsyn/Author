@@ -21,9 +21,13 @@ from .parser import (
 
 MANAGED_SITE_ASSETS = (
     (Path("templates/index.html.jinja"), "template"),
+    (Path("templates/_post.html.jinja"), "template"),
     (Path("static/z.css"), "static"),
     (Path("static/z.js"), "static"),
 )
+
+INITIAL_POST_COUNT = 5
+ARCHIVE_BATCH_SIZE = 10
 
 
 def _sync_program_site_assets(
@@ -223,11 +227,33 @@ def build(project_root: Path, *, include_drafts: bool = False) -> tuple[int, int
             autoescape=select_autoescape(("html", "xml")),
         )
         template = environment.get_template("index.html.jinja")
+        initial_posts = enriched_posts[:INITIAL_POST_COUNT]
+        older_posts = enriched_posts[INITIAL_POST_COUNT:]
+        archive_chunks = [
+            older_posts[index : index + ARCHIVE_BATCH_SIZE]
+            for index in range(0, len(older_posts), ARCHIVE_BATCH_SIZE)
+        ]
+        archive_names = [f"older-{index + 1:03d}.html" for index in range(len(archive_chunks))]
         rendered = template.render(
             site=config["site"],
-            posts=enriched_posts,
+            posts=initial_posts,
+            archive_mode=False,
+            next_page=archive_names[0] if archive_names else None,
         )
         (temporary_dir / "index.html").write_text(rendered, encoding="utf-8")
+
+        for index, chunk in enumerate(archive_chunks):
+            archive = template.render(
+                site=config["site"],
+                posts=chunk,
+                archive_mode=True,
+                next_page=(
+                    archive_names[index + 1]
+                    if index + 1 < len(archive_names)
+                    else None
+                ),
+            )
+            (temporary_dir / archive_names[index]).write_text(archive, encoding="utf-8")
 
         if static_dir.exists():
             for source in static_dir.iterdir():

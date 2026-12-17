@@ -11,8 +11,6 @@
   --panel: Canvas;
   --surface-header: color-mix(in srgb, CanvasText 4%, Canvas);
   --surface-header-hover: color-mix(in srgb, CanvasText 8.5%, Canvas);
-  --surface-header-open: color-mix(in srgb, CanvasText 6%, Canvas);
-  --shadow-open: 0 2px 10px color-mix(in srgb, CanvasText 7%, transparent);
   --radius: 0.5rem;
 }
 
@@ -22,8 +20,6 @@
   --rule-strong: color-mix(in srgb, CanvasText 38%, transparent);
   --surface-header: color-mix(in srgb, CanvasText 6%, Canvas);
   --surface-header-hover: color-mix(in srgb, CanvasText 11%, Canvas);
-  --surface-header-open: color-mix(in srgb, CanvasText 8.5%, Canvas);
-  --shadow-open: 0 2px 12px rgb(0 0 0 / 35%);
 }
 
 *,
@@ -45,7 +41,6 @@ a {
 
 a:focus-visible,
 button:focus-visible,
-summary:focus-visible,
 .img-row-item img:focus-visible {
   outline: 2px solid LinkText;
   outline-offset: 3px;
@@ -76,31 +71,46 @@ summary:focus-visible,
 
 .post-controls {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
   justify-content: flex-end;
-  margin: 0 0 0.65rem;
+  margin: 1rem 0;
 }
 
-.post-controls button {
+.load-older {
+  display: inline-block;
   padding: 0.45rem 0.8rem;
   border: 1px solid var(--rule-strong);
   border-radius: 999px;
   background: var(--surface-header);
   color: CanvasText;
-  font: inherit;
   font-size: 0.85rem;
   font-weight: 650;
-  cursor: pointer;
+  text-decoration: none;
 }
 
-.post-controls button:hover {
+.load-older:hover {
   border-color: LinkText;
   background: var(--surface-header-hover);
   color: LinkText;
 }
 
-.post-controls button:focus-visible {
+.load-older:focus-visible {
   outline: 2px solid LinkText;
   outline-offset: 3px;
+}
+
+#load-status {
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.archive-navigation,
+.archive-end {
+  margin: 0 0 0.8rem;
+  color: var(--muted);
 }
 
 .contact-separator {
@@ -116,87 +126,20 @@ summary:focus-visible,
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--panel);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  overflow: hidden;
 }
 
-.post:has(> .post-entry[open]) {
-  border-color: var(--rule-strong);
-  box-shadow: var(--shadow-open);
-}
-
-.post-entry > summary {
+.post-header {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.45rem 0.8rem;
-  min-height: 3.75rem;
   padding: 0.8rem 1rem;
-  border: 1px solid var(--rule-strong);
-  border-radius: calc(var(--radius) - 1px);
-  background: color-mix(in srgb, LinkText 5%, var(--surface-header));
-  list-style: none;
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.post-entry > summary::-webkit-details-marker {
-  display: none;
-}
-
-.post-entry > summary::before {
-  content: "+";
-  flex: 0 0 auto;
-  display: grid;
-  width: 1.8rem;
-  height: 1.8rem;
-  place-items: center;
-  border: 1px solid LinkText;
-  border-radius: 50%;
-  color: LinkText;
-  font-size: 1.35rem;
-  font-weight: 500;
-  line-height: 1;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.post-entry > summary:hover {
-  background: color-mix(in srgb, LinkText 11%, var(--surface-header-hover));
-  border-color: LinkText;
-  box-shadow: 0 2px 8px color-mix(in srgb, CanvasText 12%, transparent);
-}
-
-.post-entry > summary:active {
-  background: color-mix(in srgb, CanvasText 12%, Canvas);
-}
-
-.post-entry > summary:hover::before {
-  background: LinkText;
-  color: Canvas;
-}
-
-.post-entry[open] > summary {
   border-bottom: 1px solid var(--rule);
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-  background: var(--surface-header-open);
+  background: var(--surface-header);
 }
 
-.post-entry[open] > summary::before {
-  content: "−";
-  border-color: var(--rule-strong);
-  color: CanvasText;
-}
-
-.post-entry[open] > summary:hover::before {
-  border-color: LinkText;
-  background: LinkText;
-  color: Canvas;
-}
-
-.post-entry > summary time {
+.post-header time {
   padding: 0.18rem 0.45rem;
   border-radius: 0.3rem;
   background: color-mix(in srgb, CanvasText 6%, Canvas);
@@ -207,41 +150,12 @@ summary:focus-visible,
   white-space: nowrap;
 }
 
-.post-entry > summary:hover time,
-.post-entry[open] > summary time {
-  color: CanvasText;
-}
-
 .post-title {
   flex: 1 1 14rem;
+  margin: 0;
+  font-size: 1.1rem;
   font-weight: 650;
   color: CanvasText;
-}
-
-.post-entry-hint {
-  flex: 0 0 auto;
-  margin-left: auto;
-  padding: 0.3rem 0.7rem;
-  border: 1px solid LinkText;
-  border-radius: 999px;
-  background: color-mix(in srgb, LinkText 10%, Canvas);
-  color: LinkText;
-  font-size: 0.82rem;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.post-entry-hint::before {
-  content: "Open entry";
-}
-
-.post-entry[open] .post-entry-hint::before {
-  content: "Close entry";
-}
-
-.post-entry > summary:hover .post-entry-hint {
-  background: LinkText;
-  color: Canvas;
 }
 
 .post-body {
@@ -262,12 +176,6 @@ summary:focus-visible,
   border-radius: 0.25rem;
   color: var(--muted);
   font-size: 0.8rem;
-}
-
-.draft-preview-notice + .post-entry > summary {
-  border-top: 1px solid var(--rule);
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
 }
 
 .subitem + .subitem {
@@ -373,13 +281,19 @@ summary:focus-visible,
 }
 
 .lightbox {
-  width: min(92vw, 58rem);
-  max-width: 92vw;
-  max-height: 88vh;
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: auto;
   padding: 0;
   border: 0;
   background: transparent;
   color: white;
+  overflow: hidden;
 }
 
 .lightbox::backdrop {
@@ -390,28 +304,41 @@ summary:focus-visible,
   position: relative;
   display: grid;
   width: 100%;
-  height: min(78vh, 52rem);
+  height: 100%;
+  padding: 4rem 3.75rem;
   place-items: center;
 }
 
 .lightbox-image {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
 }
 
 .lightbox-toolbar {
   position: absolute;
-  inset: 0.75rem 0.75rem auto;
+  inset: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) auto max(0.75rem, env(safe-area-inset-left));
   display: flex;
   align-items: center;
   justify-content: space-between;
   pointer-events: none;
 }
 
+.lightbox-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: auto;
+}
+
 .lightbox-counter,
 .lightbox-close,
+.lightbox-download,
 .lightbox-nav {
   border: 0;
   border-radius: 999px;
@@ -432,6 +359,19 @@ summary:focus-visible,
   padding: 0;
   place-items: center;
   cursor: pointer;
+}
+
+.lightbox-download {
+  padding: 0.65rem 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.lightbox-download:hover,
+.lightbox-close:hover,
+.lightbox-nav:hover {
+  background: rgb(0 0 0 / 78%);
 }
 
 .lightbox-close {
@@ -459,22 +399,10 @@ summary:focus-visible,
   display: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .post,
-  .post-entry > summary,
-  .post-entry > summary::before {
-    transition: none;
-  }
-}
-
 @media (max-width: 36rem) {
-  .post-entry > summary {
+  .post-header {
     padding: 0.7rem 0.8rem;
     gap: 0.35rem 0.6rem;
-  }
-
-  .post-entry-hint {
-    margin-left: 1.65rem;
   }
 
   .post-body {
@@ -487,5 +415,18 @@ summary:focus-visible,
 
   .img-row-item img {
     height: 9rem;
+  }
+
+  .lightbox-stage {
+    padding: 4.5rem 2.75rem;
+  }
+
+  .lightbox-toolbar {
+    inset: max(0.5rem, env(safe-area-inset-top)) max(0.5rem, env(safe-area-inset-right)) auto max(0.5rem, env(safe-area-inset-left));
+  }
+
+  .lightbox-download {
+    padding: 0.55rem 0.7rem;
+    font-size: 0.78rem;
   }
 }

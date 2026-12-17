@@ -3,11 +3,12 @@
 ## Purpose and current scope
 
 This local-first Python program turns dated post records and local media into
-a static journal for Cloudflare Pages. The current build creates one
-`index.html` with one native `<details>` entry per post. Posts contain ordered
-subitems rendered through a shared template and stylesheet. The generated
-content does not depend on JavaScript. A local `z.js` script adds the
-prototype-inspired image lightbox as progressive enhancement.
+a static journal for Cloudflare Pages. The build places the five newest posts
+in `index.html` and generates static archive pages in batches of ten. The
+“Load older posts” link uses `z.js` to fetch and append the next archive page,
+while remaining a normal page link when JavaScript is unavailable. Posts
+contain ordered subitems rendered through shared templates and a stylesheet.
+A local `z.js` script also adds the image lightbox.
 
 Implemented subitems are text, image gallery, MP3 audio, document content, and
 YouTube video embeds. HTML and TXT documents are rendered inside their post
@@ -155,30 +156,27 @@ Every post uses the same structure:
 
 ```html
 <article class="post" id="2026-12-16-river-day">
-  <details class="post-entry">
-    <summary>
-      <time datetime="2026-12-16T16:30:23+00:00">12-16-26 16:30:23 UTC</time>
-      <span class="post-title">A day by the river</span>
-    </summary>
-    <div class="post-body">
-      <section class="subitem subitem--text">...</section>
-      <section class="subitem subitem--gallery">...</section>
-    </div>
-  </details>
+  <header class="post-header">
+    <time datetime="2026-12-16T16:30:23+00:00">12-16-26 16:30:23 UTC</time>
+    <h2 class="post-title">A day by the river</h2>
+  </header>
+  <div class="post-body">
+    <section class="subitem subitem--text">...</section>
+    <section class="subitem subitem--gallery">...</section>
+  </div>
 </article>
 ```
 
-The disclosure displays `MM-DD-YY HH:MM:SS UTC`; machine timestamps and anchors
-use ISO dates. Post and subitem titles are optional. A gallery can have one
-group title, while per-image alt text is not displayed as a caption. Every
-subitem uses a shared wrapper with type-specific
-content inside. Image galleries use compact thumbnails and an accessible
-lightbox with previous/next navigation, Escape/backdrop close, and focus
-restoration. `z.css` provides responsive layout, visible keyboard focus,
-readable spacing, and constrained media. No analytics or remote fonts are used;
-YouTube embeds are the only remote media and may contact YouTube when loaded or
-played. Native `<details>`, `<img>`, and `<audio>` behavior must remain
-functional without JavaScript. Optional `site.email` and
+The date displays `MM-DD-YY HH:MM:SS UTC`; machine timestamps and anchors use
+ISO dates. Post and subitem titles are optional. A gallery can have one group
+title, while per-image alt text is not displayed as a caption. Every subitem
+uses a shared wrapper with type-specific content inside. Image galleries use
+compact thumbnails and an accessible lightbox with previous/next navigation,
+Escape/backdrop close, and focus restoration. `z.css` provides responsive
+layout, visible keyboard focus, readable spacing, and constrained media. No
+analytics or remote fonts are used; YouTube embeds are the only remote media
+and may contact YouTube when loaded or played. `<img>` and `<audio>` behavior
+remains native. Optional `site.email` and
 `site.phone` configuration values add contact links to the header; omit them
 to keep contact details private.
 
@@ -206,8 +204,8 @@ stylesheets, and other static files.
 ## Testing
 
 The `unittest` suite verifies parsing and validation, HTML escaping, media
-manifest checks, ordered item rendering, media copying, newest-post disclosure
-state, draft-inclusive local previews, YouTube URL validation, workspace
+manifest checks, ordered item rendering, media copying, generated archive
+pages, draft-inclusive local previews, YouTube URL validation, workspace
 persistence, reproducible builds, image normalization, and the local authoring
 routes.
 The project requires Python 3.12+, Flask, Jinja2, Markdown, Pillow,
