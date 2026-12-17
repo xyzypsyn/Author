@@ -252,7 +252,12 @@ def create_app(project_root: Path) -> Flask:
                         )
 
                     if kind == "image":
-                        return normalize_image(path, temporary_dir)
+                        try:
+                            return normalize_image(path, temporary_dir)
+                        except SourceError as exc:
+                            raise SourceError(
+                                str(exc).replace(str(path), upload.filename, 1)
+                            ) from exc
                     if kind == "audio" and suffix != ".mp3":
                         raise SourceError(f"{upload.filename}: audio must be an MP3.")
                     if kind == "document" and suffix not in DOCUMENT_EXTENSIONS:

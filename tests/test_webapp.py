@@ -133,6 +133,39 @@ output = "build"
             self.assertIn('title="Unlisted test clip"', generated)
             self.assertTrue((root / "content/media/vv/00001.png").is_file())
 
+            mismatched_image = io.BytesIO()
+            Image.new("RGB", (3, 3), "orange").save(mismatched_image, format="PNG")
+            mismatched_image.seek(0)
+            mismatch_payload = {
+                "title": "",
+                "slug": "bad-image-entry",
+                "timestamp": "2026-12-16T17:05:14Z",
+                "status": "draft",
+                "summary": "",
+                "items": [
+                    {
+                        "type": "gallery",
+                        "title": "",
+                        "media": [{"file_key": "asset-0", "alt": ""}],
+                    }
+                ],
+            }
+            mismatch_response = client.post(
+                "/api/posts",
+                data={
+                    "csrf_token": csrf_token,
+                    "payload": json.dumps(mismatch_payload),
+                    "asset-0": (mismatched_image, "misnamed.jpg"),
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(mismatch_response.status_code, 400)
+            self.assertIn(
+                "misnamed.jpg: file contents are PNG, but the .jpg extension requires JPEG",
+                mismatch_response.json["error"],
+            )
+            self.assertNotIn("/tmp/", mismatch_response.json["error"])
+
             edit_page = client.get("/edit/web-entry")
             self.assertEqual(edit_page.status_code, 200)
             self.assertIn(b"Edit post", edit_page.data)
