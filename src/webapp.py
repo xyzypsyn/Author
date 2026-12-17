@@ -4,6 +4,7 @@ import secrets
 import tempfile
 import threading
 import webbrowser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -30,7 +31,7 @@ from .authoring import (
     update_post,
 )
 from .builder import build
-from .config import load_config
+from .config import load_config, output_directory
 from .deployment import deploy_pages, list_pages_projects
 from .frontmatter import SourceError
 from .image_import import normalize_image
@@ -41,6 +42,73 @@ from .youtube import extract_youtube_video_id
 
 
 DOCUMENT_EXTENSIONS = {".html", ".pdf", ".txt"}
+
+
+class BuiltSitePreviewServer:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._directory: Path | None = None
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+
+    def open(self, directory: Path) -> str:
+        with self._lock:
+            self._directory = directory.resolve()
+            if (
+                self._server is None
+                or self._thread is None
+                or not self._thread.is_alive()
+            ):
+                self._start()
+            port = self._server.server_address[1]
+        return f"http://127.0.0.1:{port}/index.html"
+
+    def stop(self) -> None:
+        with self._lock:
+            server = self._server
+            self._server = None
+            self._thread = None
+            self._directory = None
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+
+    def _start(self) -> None:
+        preview = self
+
+        class PreviewHandler(SimpleHTTPRequestHandler):
+            def __init__(self, *args, **kwargs):
+                directory = preview._directory
+                if directory is None:
+                    raise RuntimeError("Built-site preview directory is not configured")
+                super().__init__(*args, directory=str(directory), **kwargs)
+
+            def end_headers(self) -> None:
+                self.send_header(
+                    "Content-Security-Policy",
+                    "default-src 'self'; frame-src 'self' "
+                    "https://www.youtube-nocookie.com; object-src 'none'; "
+                    "base-uri 'self'; frame-ancestors 'self'",
+                )
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "SAMEORIGIN")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Cache-Control", "no-cache")
+                super().end_headers()
+
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            PreviewHandler,
+        )
+        server.daemon_threads = True
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        try:
+            thread.start()
+        except RuntimeError:
+            server.server_close()
+            raise
+        self._server = server
+        self._thread = thread
 
 
 def create_app(project_root: Path) -> Flask:
@@ -57,6 +125,8 @@ def create_app(project_root: Path) -> Flask:
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
     )
+    built_site_preview = BuiltSitePreviewServer()
+    app.extensions["author_built_site_preview"] = built_site_preview
 
     preview_dir = project_root / ".author-preview"
     project_config = load_config(project_root)
@@ -483,6 +553,27 @@ def create_app(project_root: Path) -> Flask:
         except (FileNotFoundError, OSError, ValueError) as exc:
             return jsonify(error=f"Unable to deploy site: {exc}"), 400
         return jsonify(deployed=True, output=output)
+
+    @app.post("/api/built-site-preview")
+    def open_built_site_preview():
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.host:
+            abort(403)
+
+        expected_token = session.get("csrf_token", "")
+        supplied_token = request.form.get("csrf_token", "")
+        if not expected_token or not hmac.compare_digest(expected_token, supplied_token):
+            abort(403)
+
+        try:
+            build(project_root)
+            output_dir = output_directory(project_root, load_config(project_root))
+            if not (output_dir / "index.html").is_file():
+                raise SourceError(f"{output_dir}: build did not create index.html")
+            url = built_site_preview.open(output_dir)
+        except (SourceError, OSError, UnicodeError, ValueError, RuntimeError) as exc:
+            return jsonify(error=f"Unable to build or open the site: {exc}"), 400
+        return jsonify(opened=True, output=str(output_dir), url=url)
 
     @app.get("/preview")
     def preview_redirect():

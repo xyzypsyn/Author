@@ -98,6 +98,11 @@ The generated site is in `~/blogs/f21p/build/`. Set a different build
 destination in the site's `config.toml` under `[paths].output`. Author never
 deploys just because you saved or previewed.
 
+To view the deployable site in its own browser window, click **Build and open
+site** in Author. It rebuilds the published output, serves the configured
+directory using a loopback-only Python HTTP server, and stops being available
+when Author closes. Drafts are not included.
+
 Open **Settings** in the browser to choose the build output directory and,
 optionally, enable Cloudflare Pages deployment. The settings page can load
 available projects from Wrangler and save the selected project and production

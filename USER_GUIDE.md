@@ -176,6 +176,11 @@ rebuilds the whole static output on save; this project renders all entries into
 one `index.html`, so a full rebuild keeps ordering and media references
 consistent.
 
+On the Author page, **Build and open site** rebuilds the published output
+directory configured in Settings and opens `index.html` in a new browser
+window. It uses a Python HTTP server bound to `127.0.0.1`; the preview is
+available only while Author is running, and drafts are excluded.
+
 ### Enable Wrangler deployment from Author
 
 Install Wrangler once and authenticate with your Cloudflare account:

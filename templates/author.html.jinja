@@ -26,6 +26,17 @@
       <p class="project-location">Project: <code>{{ project_root }}</code></p>
     </header>
     <main>
+      <section aria-labelledby="built-site-heading">
+        <h2 id="built-site-heading">View the built site</h2>
+        <p>
+          Build the published site using the output directory in Settings and
+          open it in a separate browser window. Drafts are excluded; the
+          loopback-only server runs while Author is open.
+        </p>
+        <button id="open-built-site" type="button">Build and open site</button>
+        <p id="built-site-message" role="status" aria-live="polite"></p>
+      </section>
+
       <form
         id="post-form"
         data-edit-slug="{{ edit_slug }}"

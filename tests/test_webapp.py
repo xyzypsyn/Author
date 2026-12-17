@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.request import urlopen
 from unittest.mock import patch
 
 from PIL import Image
@@ -58,6 +59,7 @@ branch = "main"
             self.assertIn(b"Date and time", page.data)
             self.assertIn(b"Add image gallery", page.data)
             self.assertIn(b"Add YouTube video", page.data)
+            self.assertIn(b"Build and open site", page.data)
             self.assertIn(b"Deploy to Cloudflare Pages", page.data)
             self.assertIn(b'aria-live="polite"', page.data)
             self.assertIn(
@@ -334,6 +336,33 @@ branch = "main"
             refreshed_author_page = client.get("/")
             self.assertIn(b"test-journal", refreshed_author_page.data)
             self.assertIn(b"Deploy to Cloudflare Pages", refreshed_author_page.data)
+
+            unauthorized_preview = client.post("/api/built-site-preview")
+            self.assertEqual(unauthorized_preview.status_code, 403)
+            built_site_response = client.post(
+                "/api/built-site-preview",
+                data={"csrf_token": csrf_token},
+            )
+            self.assertEqual(
+                built_site_response.status_code,
+                200,
+                built_site_response.get_data(as_text=True),
+            )
+            self.assertEqual(
+                built_site_response.json["output"],
+                str(root / "release"),
+            )
+            self.assertTrue(built_site_response.json["url"].endswith("/index.html"))
+            self.addCleanup(app.extensions["author_built_site_preview"].stop)
+            with urlopen(built_site_response.json["url"], timeout=5) as response:
+                built_site = response.read().decode("utf-8")
+                self.assertEqual(response.status, 200)
+                self.assertIn("Purple square", built_site)
+                self.assertNotIn("working-draft", built_site)
+                self.assertEqual(
+                    response.headers["X-Content-Type-Options"],
+                    "nosniff",
+                )
 
 
 if __name__ == "__main__":
