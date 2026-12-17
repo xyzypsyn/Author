@@ -58,9 +58,6 @@
     const originalSource = selected.currentSrc || selected.src;
     image.src = originalSource;
     image.alt = selected.alt;
-    const downloadLink = dialog.querySelector(".lightbox-download");
-    downloadLink.href = originalSource;
-    downloadLink.download = selected.getAttribute("src")?.split("/").pop() || "image";
     counter.textContent = `${currentIndex + 1} / ${gallery.length}`;
     const multiple = gallery.length > 1;
     counter.hidden = !multiple;

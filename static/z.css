@@ -329,16 +329,8 @@ button:focus-visible,
   pointer-events: none;
 }
 
-.lightbox-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  pointer-events: auto;
-}
-
 .lightbox-counter,
 .lightbox-close,
-.lightbox-download,
 .lightbox-nav {
   border: 0;
   border-radius: 999px;
@@ -361,14 +353,6 @@ button:focus-visible,
   cursor: pointer;
 }
 
-.lightbox-download {
-  padding: 0.65rem 0.9rem;
-  font-size: 0.85rem;
-  font-weight: 650;
-  text-decoration: none;
-}
-
-.lightbox-download:hover,
 .lightbox-close:hover,
 .lightbox-nav:hover {
   background: rgb(0 0 0 / 78%);
@@ -425,8 +409,4 @@ button:focus-visible,
     inset: max(0.5rem, env(safe-area-inset-top)) max(0.5rem, env(safe-area-inset-right)) auto max(0.5rem, env(safe-area-inset-left));
   }
 
-  .lightbox-download {
-    padding: 0.55rem 0.7rem;
-    font-size: 0.78rem;
-  }
 }
