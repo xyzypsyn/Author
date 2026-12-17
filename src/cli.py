@@ -599,9 +599,26 @@ def _resolve_item_paths(value: object, base_dir: Path) -> list[dict[str, object]
 
 
 def main(argv: list[str] | None = None) -> int:
+    args_to_parse = argv if argv is not None else sys.argv[1:]
+    if not args_to_parse:
+        print("Usage: generator [--help] <command> [<args>]")
+        print()
+        print("Most common commands:")
+        print("  build      Build the local static site")
+        print("  author     Open the local browser-based authoring tool")
+        print("  clean      Remove generated output")
+        print("  add-post   Create a structured text post")
+        print()
+        print("Run with --help or -h to see further options. See USER_GUIDE.md for details.")
+        return 0
+
     parser = argparse.ArgumentParser(
         prog="generator",
         description="Build the local static site.",
+        epilog=(
+            "Run `generator <command> --help` for command-specific options. "
+            "See USER_GUIDE.md for detailed setup and usage guides."
+        ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("build", help="Build the local static site")

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import yaml
 
-from src.cli import author_main, create_post
+from src.cli import author_main, create_post, main
 from src.authoring import (
     create_post as create_authored_post,
     get_post_history,
@@ -19,6 +19,19 @@ from src.parser import parse_post
 
 
 class AddPostTests(unittest.TestCase):
+    def test_running_generator_without_arguments_prints_usage(self) -> None:
+        output = StringIO()
+        with (
+            patch("src.cli.sys.argv", ["generator"]),
+            redirect_stdout(output),
+        ):
+            result = main([])
+
+        self.assertEqual(result, 0)
+        self.assertIn("Usage: generator [--help] <command> [<args>]", output.getvalue())
+        self.assertIn("Most common commands:", output.getvalue())
+        self.assertIn("USER_GUIDE.md", output.getvalue())
+
     def test_running_author_without_arguments_uses_cli_menu(self) -> None:
         root = Path("/tmp/author-test-site")
         with (
