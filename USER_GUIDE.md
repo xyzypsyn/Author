@@ -133,10 +133,13 @@ documents are rendered as post content; PDFs are linked. YouTube items use the
 privacy-enhanced `youtube-nocookie.com` embed, but still contact YouTube during
 playback. Unlisted videos can be watched by anyone with the link.
 
-Supported images are JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC/HEIF, and AVIF.
-BMP, TIFF, HEIC/HEIF, and AVIF are converted to WebP; multi-frame images in
-formats being converted are rejected. Each uploaded or deployed file is
-limited to 26,214,400 bytes (25 MiB). Author assigns media filenames and IDs.
+Supported still images are JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC/HEIF, AVIF,
+MPO, and DNG (including iPhone ProRAW). BMP, TIFF, HEIC/HEIF, AVIF, MPO, and
+DNG are converted to WebP. For MPO and multi-image HEIF/HEIC files, the primary
+picture is used; animated or other multi-frame images are rejected. Image
+imports may be up to 150 MiB so large camera originals can be converted, while
+each published file must still fit the 25 MiB deployment limit. Author assigns
+media filenames and IDs.
 
 The Media audit page and `author media-audit` report missing, unregistered,
 unreferenced, or misowned media. The audit is non-destructive; it does not

@@ -38,7 +38,7 @@ class ImageImportTests(unittest.TestCase):
             ):
                 normalize_image(source, root / "converted")
 
-    def test_rejects_image_above_deployment_limit(self) -> None:
+    def test_rejects_unreadable_oversized_image(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "large.png"
@@ -47,7 +47,7 @@ class ImageImportTests(unittest.TestCase):
 
             with self.assertRaisesRegex(
                 SourceError,
-                f"{MAX_DEPLOYED_FILE_BYTES}-byte deployment limit",
+                "unable to read image",
             ):
                 normalize_image(source, root / "converted")
 

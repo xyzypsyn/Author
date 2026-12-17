@@ -1,5 +1,6 @@
 (() => {
   const MAX_FILE_BYTES = 26_214_400;
+  const MAX_IMAGE_IMPORT_BYTES = 150 * 1024 * 1024;
   const form = document.querySelector("#post-form");
   const itemList = document.querySelector("#items");
   const statusMessage = document.querySelector("#status-message");
@@ -33,7 +34,7 @@
     youtube: "YouTube video",
   };
   const accepts = {
-    gallery: ".jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff,.heic,.heif,.avif",
+    gallery: ".jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff,.heic,.heif,.avif,.mpo,.dng",
     audio: ".mp3,audio/mpeg",
     document: ".txt,.pdf,.html",
   };
@@ -465,13 +466,18 @@
       meta.className = "file-meta";
       const filename = document.createElement("span");
       filename.className = "file-name";
-      const oversized = file.size > MAX_FILE_BYTES;
+      const fileLimit = block.dataset.kind === "gallery"
+        ? MAX_IMAGE_IMPORT_BYTES
+        : MAX_FILE_BYTES;
+      const oversized = file.size > fileLimit;
       filename.textContent = `${file.name} (${formatBytes(file.size)})`;
       meta.append(filename);
       if (oversized) {
         const warn = document.createElement("span");
         warn.className = "file-warning";
-        warn.textContent = "Exceeds 25 MiB Cloudflare Pages limit.";
+        warn.textContent = block.dataset.kind === "gallery"
+          ? "Exceeds the 150 MiB image import limit."
+          : "Exceeds 25 MiB Cloudflare Pages limit.";
         meta.append(warn);
       }
 
@@ -669,7 +675,7 @@
       dropHint.className = "hint";
       dropHint.textContent =
         kind === "gallery"
-          ? "Choose or drop images here (JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC/HEIF, AVIF). Max 25 MiB each."
+          ? "Choose or drop images (JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC/HEIF, AVIF, MPO, DNG). Image imports up to 150 MiB; published output files must be 25 MiB or less."
           : kind === "audio"
             ? "Choose or drop an MP3 audio file (max 25 MiB)."
             : "Choose or drop a TXT, PDF, or HTML document (max 25 MiB).";

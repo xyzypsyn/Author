@@ -639,12 +639,6 @@ def create_app(project_root: Path) -> Flask:
                     path = temporary_dir / f"upload-{upload_index}{suffix}"
                     upload_index += 1
                     upload.save(path)
-                    if path.stat().st_size > MAX_DEPLOYED_FILE_BYTES:
-                        raise SourceError(
-                            f"{upload.filename}: file exceeds the "
-                            f"{MAX_DEPLOYED_FILE_BYTES}-byte deployment limit."
-                        )
-
                     if kind == "image":
                         try:
                             return normalize_image(path, temporary_dir)
@@ -652,6 +646,11 @@ def create_app(project_root: Path) -> Flask:
                             raise SourceError(
                                 str(exc).replace(str(path), upload.filename, 1)
                             ) from exc
+                    if path.stat().st_size > MAX_DEPLOYED_FILE_BYTES:
+                        raise SourceError(
+                            f"{upload.filename}: file exceeds the "
+                            f"{MAX_DEPLOYED_FILE_BYTES}-byte deployment limit."
+                        )
                     if kind == "audio" and suffix != ".mp3":
                         raise SourceError(f"{upload.filename}: audio must be an MP3.")
                     if kind == "document" and suffix not in DOCUMENT_EXTENSIONS:

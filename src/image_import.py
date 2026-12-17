@@ -1,12 +1,17 @@
 import warnings
 from pathlib import Path
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 
 from .frontmatter import SourceError
-from .limits import MAX_DEPLOYED_FILE_BYTES
+from .limits import MAX_DEPLOYED_FILE_BYTES, MAX_IMAGE_IMPORT_BYTES
 from .parser import IMAGE_EXTENSIONS
+
+try:
+    import rawpy
+except ImportError:  # pragma: no cover - installed from the project dependencies
+    rawpy = None
 
 
 CONVERTIBLE_IMAGE_EXTENSIONS = {
@@ -16,6 +21,8 @@ CONVERTIBLE_IMAGE_EXTENSIONS = {
     ".tiff",
     ".heic",
     ".heif",
+    ".mpo",
+    ".dng",
 }
 IMAGE_EXTENSIONS_BY_FORMAT = {
     ".avif": {"AVIF", "HEIF"},
@@ -23,6 +30,7 @@ IMAGE_EXTENSIONS_BY_FORMAT = {
     ".gif": {"GIF"},
     ".heic": {"HEIF"},
     ".heif": {"HEIF"},
+    ".mpo": {"MPO"},
     ".jpeg": {"JPEG"},
     ".jpg": {"JPEG"},
     ".png": {"PNG"},
@@ -30,6 +38,7 @@ IMAGE_EXTENSIONS_BY_FORMAT = {
     ".tiff": {"TIFF"},
     ".webp": {"WEBP"},
 }
+PRIMARY_IMAGE_EXTENSIONS = {".mpo", ".heic", ".heif"}
 SUPPORTED_UPLOAD_EXTENSIONS = IMAGE_EXTENSIONS | CONVERTIBLE_IMAGE_EXTENSIONS
 
 register_heif_opener()
@@ -39,12 +48,25 @@ def normalize_image(source: Path, destination_dir: Path) -> Path:
     extension = source.suffix.lower()
     if extension not in SUPPORTED_UPLOAD_EXTENSIONS:
         raise SourceError(f"{source}: unsupported image format '{extension}'")
-    if source.stat().st_size > MAX_DEPLOYED_FILE_BYTES:
+    if source.stat().st_size > MAX_IMAGE_IMPORT_BYTES:
         raise SourceError(
-            f"{source}: file exceeds the {MAX_DEPLOYED_FILE_BYTES}-byte deployment limit"
+            f"{source}: image exceeds the {MAX_IMAGE_IMPORT_BYTES}-byte import limit"
         )
-
     try:
+        if extension == ".dng":
+            if rawpy is None:
+                raise SourceError(
+                    f"{source}: DNG conversion is unavailable; reinstall Author dependencies"
+                )
+            with rawpy.imread(str(source)) as raw_image:
+                rgb = raw_image.postprocess(
+                    use_camera_wb=True,
+                    output_color=rawpy.ColorSpace.sRGB,
+                    output_bps=8,
+                )
+            converted = Image.fromarray(rgb)
+            return _save_webp(source, destination_dir, converted)
+
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(source) as image:
@@ -58,35 +80,64 @@ def normalize_image(source: Path, destination_dir: Path) -> Path:
                     f"but the {extension} extension requires {expected_formats}"
                 )
 
-            if extension in IMAGE_EXTENSIONS:
+            if (
+                extension in IMAGE_EXTENSIONS
+                and source.stat().st_size <= MAX_DEPLOYED_FILE_BYTES
+            ):
                 return source
 
             with Image.open(source) as image:
-                if getattr(image, "n_frames", 1) > 1:
+                if (
+                    getattr(image, "n_frames", 1) > 1
+                    and extension not in PRIMARY_IMAGE_EXTENSIONS
+                ):
                     raise SourceError(
                         f"{source}: multi-frame images are not supported for conversion"
                     )
+                if extension in PRIMARY_IMAGE_EXTENSIONS:
+                    image.seek(0)
                 converted = ImageOps.exif_transpose(image).copy()
     except SourceError:
         raise
-    except (OSError, UnidentifiedImageError, Image.DecompressionBombError, Warning) as exc:
+    except Exception as exc:
         raise SourceError(f"{source}: unable to read image: {exc}") from exc
 
+    return _save_webp(source, destination_dir, converted)
+
+
+def _save_webp(source: Path, destination_dir: Path, converted: Image.Image) -> Path:
     destination_dir.mkdir(parents=True, exist_ok=True)
     destination = destination_dir / f"{source.stem}.webp"
     has_alpha = "A" in converted.getbands() or "transparency" in converted.info
     converted = converted.convert("RGBA" if has_alpha else "RGB")
-    converted.save(
-        destination,
-        format="WEBP",
-        quality=88,
-        method=6,
-        lossless=has_alpha,
-    )
-    if destination.stat().st_size > MAX_DEPLOYED_FILE_BYTES:
-        destination.unlink()
-        raise SourceError(
-            f"{source}: converted image exceeds the "
-            f"{MAX_DEPLOYED_FILE_BYTES}-byte deployment limit"
+    for quality in (88, 80, 72, 64, 56, 48):
+        converted.save(
+            destination,
+            format="WEBP",
+            quality=quality,
+            method=6,
+            lossless=False,
         )
-    return destination
+        if destination.stat().st_size <= MAX_DEPLOYED_FILE_BYTES:
+            return destination
+
+    resized = converted
+    while max(resized.size) > 1024:
+        width = max(1, int(resized.width * 0.85))
+        height = max(1, int(resized.height * 0.85))
+        resized = resized.resize((width, height), Image.Resampling.LANCZOS)
+        resized.save(
+            destination,
+            format="WEBP",
+            quality=72,
+            method=6,
+            lossless=False,
+        )
+        if destination.stat().st_size <= MAX_DEPLOYED_FILE_BYTES:
+            return destination
+
+    destination.unlink(missing_ok=True)
+    raise SourceError(
+        f"{source}: converted image exceeds the "
+        f"{MAX_DEPLOYED_FILE_BYTES}-byte deployment limit"
+    )
