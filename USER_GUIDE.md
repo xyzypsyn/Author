@@ -14,8 +14,9 @@ the built output to Cloudflare Pages after an explicit confirmation.
 
 The browser authoring interface loads its templates and scripts from the
 program checkout, so updating and restarting Author updates its controls.
-The selected site's templates and static files continue to control the
-generated website.
+Each site build refreshes the generated site's managed index template and
+`z.css`/`z.js` from the program checkout. Other project assets remain in the
+site project, and site-specific CSS belongs in `static/site-overrides.css`.
 
 For a blog that should not be pushed to the program repository, keep two
 directories:
@@ -76,7 +77,13 @@ mkdir -p "$HOME/blogs/f21p"
 Author refuses to initialize a non-empty incompatible directory. Existing
 Author projects can be opened by passing their path with `--project-dir`.
 Selected projects are remembered in the user's XDG configuration directory;
-only project paths are stored there.
+only project paths are stored there. On every build, Author updates the
+program-managed `templates/index.html.jinja`, `static/z.css`, and `static/z.js`
+from the current checkout. If an old copy differs, Author saves it under
+`.author-managed-backups/` before replacing it. Put site-specific CSS in
+`static/site-overrides.css`; that file is preserved. To keep a fully custom
+index template and scripts, set `sync_program_assets = false` in the site's
+`[build]` table.
 
 Typing `author` opens a terminal menu by default. Choose **Open browser
 editor**, or start the GUI directly with `author --gui` / `author -g`:
@@ -279,12 +286,12 @@ cd "$HOME/apps/f21-author"
 For a pipx installation, refresh dependencies after a release changes them with
 `pipx reinstall local-static-site-generator`.
 
-Templates and static assets are stored in the blog project and are not
-automatically replaced by a program update. Review and copy any updated
-`templates/`, `static/`, or `authoring_static/` files deliberately, taking care
-not to overwrite custom site changes. Back up the entire blog directory,
-especially `content/`, `.author-history/`, and `config.toml`; the program
-checkout is not a backup of later blog edits.
+After pulling program changes, run the next build with the updated Author
+checkout. It refreshes the managed index and scripts in the selected site and
+uses them to generate `build/`. Other files in `templates/` and `static/` stay
+site-owned. Back up the entire blog directory, especially `content/`,
+`.author-history/`, and `config.toml`; the program checkout is not a backup of
+later blog edits.
 
 ## Common setup issues
 

@@ -6,6 +6,7 @@
     <title>{{ site.title }}</title>
     <meta name="description" content="{{ site.description | default(site.title) }}">
     <link rel="stylesheet" href="./z.css">
+    <link rel="stylesheet" href="./site-overrides.css">
     <script src="./z.js" defer></script>
   </head>
   <body>
@@ -25,13 +26,20 @@
       </nav>
       {% endif %}
     </header>
-    <main class="post-list" aria-label="Posts">
+    {% if posts %}
+    <div class="post-controls">
+      <button id="toggle-all-posts" type="button" aria-controls="post-list" aria-expanded="false">
+        Open all posts
+      </button>
+    </div>
+    {% endif %}
+    <main id="post-list" class="post-list" aria-label="Posts">
       {% for post in posts %}
       <article class="post" id="{{ post.date.isoformat() }}-{{ post.slug }}">
         {% if post.status == "draft" %}
         <p class="draft-preview-notice">Draft preview only — not included in build/.</p>
         {% endif %}
-        <details class="post-entry"{% if loop.index <= 5 %} open{% endif %}>
+        <details class="post-entry"{% if loop.index <= 4 %} open{% endif %}>
           <summary>
             <time datetime="{{ post.timestamp.isoformat() }}">{{ post.date.strftime("%m-%d-%y") }} {{ post.timestamp.strftime("%H:%M:%S") }} UTC</time>
             {% if post.title %}<span class="post-title">{{ post.title }}</span>{% endif %}

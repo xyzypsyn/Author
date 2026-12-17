@@ -1,4 +1,7 @@
+import hashlib
+import os
 import shutil
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,6 +18,74 @@ from .parser import (
     render_markdown,
 )
 
+
+MANAGED_SITE_ASSETS = (
+    (Path("templates/index.html.jinja"), "template"),
+    (Path("static/z.css"), "static"),
+    (Path("static/z.js"), "static"),
+)
+
+
+def _sync_program_site_assets(
+    project_root: Path,
+    templates_dir: Path,
+    static_dir: Path,
+) -> None:
+    program_root = Path(__file__).resolve().parents[1]
+    backups_dir = project_root / ".author-managed-backups"
+
+    for source_relative, target_kind in MANAGED_SITE_ASSETS:
+        source = program_root / source_relative
+        target_base = templates_dir if target_kind == "template" else static_dir
+        target = target_base / source_relative.name
+        if source.resolve() == target.resolve():
+            continue
+        if not source.is_file():
+            raise SourceError(f"{source}: program-managed site asset is missing")
+
+        source_bytes = source.read_bytes()
+        current_bytes = target.read_bytes() if target.is_file() else None
+        if current_bytes == source_bytes:
+            continue
+
+        if current_bytes is not None:
+            digest = hashlib.sha256(current_bytes).hexdigest()[:12]
+            backup = backups_dir / f"{source_relative.as_posix()}.{digest}.bak"
+            if not backup.exists():
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, backup)
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=target.parent,
+                prefix=f".{target.name}.",
+                delete=False,
+            ) as handle:
+                temporary_path = Path(handle.name)
+                handle.write(source_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
+            shutil.copystat(source, temporary_path)
+            os.replace(temporary_path, target)
+        except OSError as exc:
+            raise SourceError(
+                f"{target}: unable to update program-managed site asset: {exc}"
+            ) from exc
+        finally:
+            if temporary_path is not None and temporary_path.exists():
+                temporary_path.unlink()
+
+    overrides = static_dir / "site-overrides.css"
+    if not overrides.exists():
+        static_dir.mkdir(parents=True, exist_ok=True)
+        overrides.write_text(
+            "/* Add site-specific CSS here. This file is preserved by program updates. */\n",
+            encoding="utf-8",
+        )
+
+
 def build(project_root: Path, *, include_drafts: bool = False) -> tuple[int, int]:
     config = load_config(project_root)
     site_config = config.get("site")
@@ -26,6 +97,14 @@ def build(project_root: Path, *, include_drafts: bool = False) -> tuple[int, int
     posts_dir = project_root / config["paths"]["posts"]
     templates_dir = project_root / config["paths"]["templates"]
     static_dir = project_root / config["paths"]["static"]
+    build_config = config.get("build", {})
+    if not isinstance(build_config, dict):
+        raise SourceError("config.toml: 'build' must be a table")
+    sync_program_assets = build_config.get("sync_program_assets", True)
+    if not isinstance(sync_program_assets, bool):
+        raise SourceError("config.toml: build.sync_program_assets must be a boolean")
+    if sync_program_assets:
+        _sync_program_site_assets(project_root, templates_dir, static_dir)
     output_dir = (
         (project_root / ".author-preview").resolve()
         if include_drafts
@@ -155,9 +234,6 @@ def build(project_root: Path, *, include_drafts: bool = False) -> tuple[int, int
                 if source.is_file():
                     shutil.copy2(source, temporary_dir / source.name)
 
-        build_config = config.get("build", {})
-        if not isinstance(build_config, dict):
-            raise SourceError("config.toml: 'build' must be a table")
         for path in temporary_dir.rglob("*"):
             if path.is_file() and path.stat().st_size > MAX_DEPLOYED_FILE_BYTES:
                 raise SourceError(

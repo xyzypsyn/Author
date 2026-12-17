@@ -74,6 +74,35 @@ summary:focus-visible,
   font-size: 0.9rem;
 }
 
+.post-controls {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 0.65rem;
+}
+
+.post-controls button {
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: var(--surface-header);
+  color: CanvasText;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.post-controls button:hover {
+  border-color: LinkText;
+  background: var(--surface-header-hover);
+  color: LinkText;
+}
+
+.post-controls button:focus-visible {
+  outline: 2px solid LinkText;
+  outline-offset: 3px;
+}
+
 .contact-separator {
   font-size: 0.8rem;
 }

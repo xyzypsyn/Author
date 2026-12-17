@@ -190,6 +190,7 @@ output = "build"
 [build]
 clean_output = true
 max_files = 20000
+sync_program_assets = true
 """,
             encoding="utf-8",
         )

@@ -255,7 +255,7 @@ Draft details.
             )
             self.assertFalse((root / "build.tmp").exists())
 
-    def test_build_opens_first_five_posts_and_closes_older_entries(self) -> None:
+    def test_build_opens_first_four_posts_and_closes_older_entries(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "content/posts").mkdir(parents=True)
@@ -282,7 +282,7 @@ output = "build"
                 '{"assets": [], "last_allocated_id": 0}',
                 encoding="utf-8",
             )
-            for day in range(11, 17):
+            for day in range(12, 17):
                 (root / f"content/posts/2026-12-{day}-post.txt").write_text(
                     f"""---
 title: Post {day}
@@ -297,22 +297,21 @@ items:
                     encoding="utf-8",
                 )
 
-            self.assertEqual(build(root), (6, 0))
+            self.assertEqual(build(root), (5, 0))
             output = (root / "build/index.html").read_text(encoding="utf-8")
             self.assertIn('data-theme="dark"', output)
+            self.assertIn('id="toggle-all-posts"', output)
             pos_16 = output.index('id="2026-12-16-post-16"')
             pos_15 = output.index('id="2026-12-15-post-15"')
             pos_14 = output.index('id="2026-12-14-post-14"')
             pos_13 = output.index('id="2026-12-13-post-13"')
             pos_12 = output.index('id="2026-12-12-post-12"')
-            pos_11 = output.index('id="2026-12-11-post-11"')
             self.assertIn('<details class="post-entry" open>', output[pos_16:pos_15])
             self.assertIn('<details class="post-entry" open>', output[pos_15:pos_14])
             self.assertIn('<details class="post-entry" open>', output[pos_14:pos_13])
             self.assertIn('<details class="post-entry" open>', output[pos_13:pos_12])
-            self.assertIn('<details class="post-entry" open>', output[pos_12:pos_11])
-            self.assertIn('<details class="post-entry">', output[pos_11:])
-            self.assertNotIn('<details class="post-entry" open>', output[pos_11:])
+            self.assertIn('<details class="post-entry">', output[pos_12:])
+            self.assertNotIn('<details class="post-entry" open>', output[pos_12:])
 
 if __name__ == "__main__":
     unittest.main()

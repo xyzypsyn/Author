@@ -1,4 +1,27 @@
 (() => {
+  const postDetails = Array.from(document.querySelectorAll(".post-entry"));
+  const toggleAllPostsButton = document.querySelector("#toggle-all-posts");
+
+  if (toggleAllPostsButton && postDetails.length) {
+    const updateToggleAllButton = () => {
+      const allOpen = postDetails.every((details) => details.open);
+      toggleAllPostsButton.textContent = allOpen ? "Close all posts" : "Open all posts";
+      toggleAllPostsButton.setAttribute("aria-expanded", String(allOpen));
+    };
+
+    toggleAllPostsButton.addEventListener("click", () => {
+      const shouldOpen = postDetails.some((details) => !details.open);
+      postDetails.forEach((details) => {
+        details.open = shouldOpen;
+      });
+      updateToggleAllButton();
+    });
+    postDetails.forEach((details) => {
+      details.addEventListener("toggle", updateToggleAllButton);
+    });
+    updateToggleAllButton();
+  }
+
   const dialog = document.querySelector("#lightbox");
   if (!dialog || typeof dialog.showModal !== "function") return;
 
