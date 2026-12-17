@@ -104,6 +104,16 @@ summary:focus-visible,
   font-style: italic;
 }
 
+.draft-preview-notice {
+  display: inline-block;
+  margin: 0 0 0.4rem;
+  padding: 0.15rem 0.4rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.2rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 .subitem + .subitem {
   margin-top: 1rem;
 }
@@ -172,6 +182,19 @@ summary:focus-visible,
 .subitem--audio audio {
   display: block;
   width: min(100%, 32rem);
+}
+
+.youtube-embed {
+  width: min(100%, 48rem);
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.youtube-embed iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
 }
 
 .download-link {

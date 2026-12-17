@@ -1,7 +1,7 @@
-# Static Site Generator
+# Author
 
-A local-first Python tool for turning dated post records and local media into a
-consistent static journal. The build creates one `index.html` with a native
+A local-first authoring tool for creating and publishing a static journal from
+dated posts and local media. The build creates one `index.html` with a native
 `<details>` entry per post. Each entry contains an ordered list of uniform
 subitems, rendered from structured source rather than hand-maintained HTML.
 
@@ -52,6 +52,9 @@ items:
   - type: document
     title: "Long-form document"
     file: "00003.pdf"
+  - type: youtube
+    title: "Unlisted video"
+    video_id: "abcdefghijk"
 ---
 ```
 
@@ -59,9 +62,13 @@ Post and item titles are optional. Gallery `alt` text remains available for
 accessibility but is not shown as a visible caption by default. A gallery item
 can have one optional title for the whole image set.
 
-Supported item types are `text`, `gallery`, `audio`, and `document`. Documents
-may be `.txt`, `.pdf`, or `.html`. HTML and text documents are rendered inside
-the post subitem; PDF documents remain links.
+Supported item types are `text`, `gallery`, `audio`, `document`, and `youtube`.
+Documents may be `.txt`, `.pdf`, or `.html`. HTML and text documents are
+rendered inside the post subitem; PDF documents remain links. YouTube items
+store a validated video ID and embed it through YouTube's `youtube-nocookie.com`
+privacy-enhanced domain. Set the video's visibility to **Unlisted** in YouTube;
+Author does not upload videos or change their visibility. Unlisted videos can
+be watched by anyone with the link, and playback still contacts YouTube.
 Text is Markdown-rendered with raw HTML escaped.
 Clipboard HTML supplied through the authoring API is sanitized and rendered
 with a restricted set of semantic formatting tags.
@@ -91,29 +98,41 @@ toward that limit. The build rejects output over the configurable
 requirements when setting a lower operational target. No deployed file may
 exceed 24,000,000 bytes (24 MB); the build rejects an oversized output file.
 
-## A-U-T-H-O-R local authoring app
+## Author app
 
-Start the browser-based authoring tool with:
+Start the browser-based Author app from the site project directory with:
 
 ```bash
-.venv/bin/python generator.py author
+.venv/bin/author
 ```
 
 For the full step-by-step workflow and media limits, see
 [QUICKSTART.md](QUICKSTART.md).
+For planned usability and packaging work, see [ROADMAP.md](ROADMAP.md).
 
+The installed `author` command also accepts `--project-dir /path/to/project`;
+the target must have an Author-compatible project structure.
 It opens at `http://127.0.0.1:8765/` and listens only on the local computer.
+When launched outside a project, Author opens a terminal project selector if
+needed. Use `author --setup` to choose or reopen a recent project later.
+Workspace paths are persisted in
+`$XDG_CONFIG_HOME/author/state.json` (normally `~/.config/author/state.json`);
+post content stays in the project files.
 The form supports optional post/item titles, UTC timestamps, rich-text paste,
-ordered text/gallery/audio/document items, multiple images per gallery, and
-generated-site preview. Plain-text `[code]...[/code]` blocks are preserved as
-code; pasted HTML is sanitized. Drafts are excluded from the generated preview.
-To preview a post there, mark it **Published**; this only updates the local
-site, and deployment remains a separate step.
+ordered text/gallery/audio/document/YouTube items, multiple images per
+gallery, and a local preview that includes drafts. Plain-text
+`[code]...[/code]` blocks are preserved as code; pasted HTML is sanitized.
+Drafts appear in the Author preview with a warning but are excluded from
+`build/`, the directory used for deployment.
+Use **Browse existing posts** to search and preview prior entries. Existing
+posts are not editable in the GUI yet.
 
 JPEG, PNG, WebP, and GIF are imported as-is. BMP, TIFF, HEIC/HEIF, and AVIF
 images are converted to WebP. Multi-frame images in formats being converted
 are rejected rather than silently dropping frames. Each upload is limited to
 24,000,000 bytes; the resulting deployment is also checked by the build.
+YouTube links are embedded using `youtube-nocookie.com`; video upload and
+visibility are managed separately in YouTube.
 
 The authoring app installs with the project dependencies above; it requires
 Flask, Pillow, and pillow-heif in addition to the generator libraries.
@@ -122,10 +141,11 @@ Flask, Pillow, and pillow-heif in addition to the generator libraries.
 
 The structured post record and media manifest are the source of truth. The
 local app calls `src.authoring.create_post()` to allocate IDs without reuse and
-update the post and manifest. It calls the existing build path for preview
-rather than maintaining a second site renderer. Human-readable dates are
-displayed as `MM-DD-YY HH:MM:SS UTC`; post IDs and filenames retain full ISO
-dates to avoid ambiguity.
+update the post and manifest. It uses the same builder for the deployable
+`build/` output and a separate draft-inclusive `.author-preview/`, rather than
+maintaining a second site renderer. Human-readable dates are displayed as
+`MM-DD-YY HH:MM:SS UTC`; post IDs and filenames retain full ISO dates to avoid
+ambiguity.
 
 The site title is configured in `[site]` in `config.toml`. Optional `email` and
 `phone` values add mail and call links to the header; leave them unset if the
@@ -137,7 +157,7 @@ site should not publish contact details.
 .venv/bin/python generator.py build
 .venv/bin/python generator.py clean
 .venv/bin/python generator.py add-post --title "New entry" --slug new-entry --text "Entry text."
-.venv/bin/python generator.py author
+.venv/bin/author
 ```
 
 The generated site is still deployed from `build/`; the authoring app is a

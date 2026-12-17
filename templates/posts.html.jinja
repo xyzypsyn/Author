@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Posts — Author</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='author.css') }}">
+  </head>
+  <body>
+    <header>
+      <h1>Posts</h1>
+      <p>Browse and preview posts in {{ project_root }}.</p>
+      <nav class="app-nav" aria-label="Author pages">
+        <a href="/">New post</a>
+        <a href="/posts" aria-current="page">Browse existing posts</a>
+      </nav>
+    </header>
+    <main>
+      {% if parse_errors %}
+      <section class="error-panel" role="alert" aria-labelledby="post-errors-heading">
+        <h2 id="post-errors-heading">Some post files need attention</h2>
+        <p>They are shown here rather than silently omitted:</p>
+        <ul>
+          {% for error in parse_errors %}
+          <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+
+      <form class="post-search" method="get" action="/posts" role="search">
+        <label for="post-query">
+          Search title, slug, or summary
+          <input id="post-query" name="q" type="search" value="{{ query }}">
+        </label>
+        <label for="post-status-filter">
+          Status
+          <select id="post-status-filter" name="status">
+            <option value="all"{% if status_filter == "all" %} selected{% endif %}>All posts</option>
+            <option value="published"{% if status_filter == "published" %} selected{% endif %}>Published</option>
+            <option value="draft"{% if status_filter == "draft" %} selected{% endif %}>Drafts</option>
+          </select>
+        </label>
+        <button type="submit">Filter posts</button>
+        <a href="/posts">Clear filters</a>
+      </form>
+
+      <p>{{ posts|length }} matching post(s). Select a post to open it in the
+        local preview. Existing posts are browsable here; editing them in Author
+        is a planned next step.</p>
+      <ol class="post-library">
+        {% for post in posts %}
+        <li>
+          <article>
+            <h2>
+              <a href="/preview/#{{ post.date.isoformat() }}-{{ post.slug }}">
+                {{ post.title or ("Untitled — " ~ post.slug) }}
+              </a>
+            </h2>
+            <p>
+              <time datetime="{{ post.timestamp.isoformat() }}">
+                {{ post.date.strftime("%m-%d-%y") }}
+                {{ post.timestamp.strftime("%H:%M:%S") }} UTC
+              </time>
+              <span class="post-status post-status--{{ post.status }}">{{ post.status }}</span>
+            </p>
+            {% if post.summary %}<p>{{ post.summary }}</p>{% endif %}
+            <p>{{ post.subitems|length }} content item(s)</p>
+          </article>
+        </li>
+        {% else %}
+        <li>No posts match these filters.</li>
+        {% endfor %}
+      </ol>
+    </main>
+  </body>
+</html>

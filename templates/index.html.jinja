@@ -28,6 +28,9 @@
     <main class="post-list" aria-label="Posts">
       {% for post in posts %}
       <article class="post" id="{{ post.date.isoformat() }}-{{ post.slug }}">
+        {% if post.status == "draft" %}
+        <p class="draft-preview-notice">Draft preview only — not included in build/.</p>
+        {% endif %}
         <details class="post-entry"{% if loop.first %} open{% endif %}>
           <summary>
             <time datetime="{{ post.timestamp.isoformat() }}">{{ post.date.strftime("%m-%d-%y") }} {{ post.timestamp.strftime("%H:%M:%S") }} UTC</time>
@@ -60,6 +63,16 @@
                 Your browser does not support audio playback.
               </audio>
               <a class="download-link" href="./vv/{{ item.filename }}" download>Download audio</a>
+              {% elif item.kind == "youtube" %}
+              <div class="youtube-embed">
+                <iframe
+                  src="https://www.youtube-nocookie.com/embed/{{ item.youtube_id }}"
+                  title="{{ item.title or 'YouTube video' }}"
+                  loading="lazy"
+                  referrerpolicy="strict-origin-when-cross-origin"
+                  allow="encrypted-media; picture-in-picture; fullscreen"
+                  allowfullscreen></iframe>
+              </div>
               {% elif item.kind == "document" %}
                 {% if item.filename.endswith(".html") %}
               <div class="document-content">{{ item.text_html | safe }}</div>

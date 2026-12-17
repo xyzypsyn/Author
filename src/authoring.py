@@ -19,6 +19,7 @@ from .parser import (
     MEDIA_FILENAME_PATTERN,
     parse_post,
 )
+from .youtube import extract_youtube_video_id
 
 
 SLUG_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -224,6 +225,22 @@ def create_post(
             if not isinstance(content, str) or not content.strip():
                 raise SourceError(f"text item '{key}' cannot be empty")
             normalized_item = {"type": "text", key: content}
+            if item_title.strip():
+                normalized_item["title"] = item_title.strip()
+            normalized_items.append(normalized_item)
+        elif kind == "youtube":
+            item_title = item.get("title", "")
+            if item_title is None:
+                item_title = ""
+            if not isinstance(item_title, str):
+                raise SourceError("item 'title' must be a string")
+            normalized_item = {
+                "type": "youtube",
+                "video_id": extract_youtube_video_id(
+                    item.get("video_id"),
+                    f"post '{slug}' YouTube item",
+                ),
+            }
             if item_title.strip():
                 normalized_item["title"] = item_title.strip()
             normalized_items.append(normalized_item)

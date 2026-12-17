@@ -14,6 +14,7 @@
     gallery: "Image gallery",
     audio: "Audio",
     document: "Document",
+    youtube: "YouTube video",
   };
   const accepts = {
     gallery: ".jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff,.heic,.heif,.avif",
@@ -261,6 +262,14 @@
 
     if (kind === "text") {
       addTextEditor(block, id);
+    } else if (kind === "youtube") {
+      const videoUrl = makeTextControl(
+        block,
+        "YouTube video URL or ID",
+        `item-youtube-${id}`,
+      );
+      videoUrl.dataset.role = "youtube-url";
+      videoUrl.placeholder = "Paste the share link or 11-character video ID";
     } else {
       const fileInput = document.createElement("input");
       fileInput.id = `item-file-${id}`;
@@ -341,6 +350,17 @@
         continue;
       }
 
+      if (kind === "youtube") {
+        const videoUrl = block.querySelector('[data-role="youtube-url"]').value.trim();
+        if (!videoUrl) {
+          statusMessage.textContent = "Enter a YouTube video URL or ID.";
+          block.querySelector('[data-role="youtube-url"]').focus();
+          return;
+        }
+        items.push({ type: "youtube", title, video_url: videoUrl });
+        continue;
+      }
+
       const files = Array.from(block.querySelector('input[type="file"]').files || []);
       if (!files.length) {
         statusMessage.textContent = `Choose a file for each ${itemLabels[kind]} item.`;
@@ -400,6 +420,11 @@
           `Post saved to ${result.post}, but the site build failed: ${result.build_error}`;
         return;
       }
+      if (result.preview_error) {
+        statusMessage.textContent =
+          `Post saved and deployable site built, but the draft-inclusive preview failed: ${result.preview_error}`;
+        return;
+      }
       statusMessage.textContent =
         `Saved ${result.post}. Build contains ${result.published} published post(s) and ${result.drafts} draft(s).`;
 
@@ -411,8 +436,8 @@
       document.querySelector("#preview-message").textContent =
         result.drafts > 0 &&
         form.elements.status.value === "draft"
-          ? "This entry is a draft and is not included in the generated site preview."
-          : "The generated site preview is below.";
+          ? "Drafts appear in this local preview only; they are not included in build/ for deployment."
+          : "This local preview is below. Only published posts are included in build/ for deployment.";
       preview.scrollIntoView({
         behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
           ? "auto"

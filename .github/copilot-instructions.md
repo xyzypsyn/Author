@@ -12,7 +12,7 @@ python3.12 -m venv .venv
 
 - Build: `.venv/bin/python generator.py build`
 - Clean generated output: `.venv/bin/python generator.py clean`
-- Start local authoring app: `.venv/bin/python generator.py author`
+- Start Author: `.venv/bin/author`
 - Create a text post: `.venv/bin/python generator.py add-post --title "New entry" --slug new-entry --text "Entry text."`
 - Run all tests: `.venv/bin/python -m unittest discover -s tests -v`
 - Run one test: `.venv/bin/python -m unittest tests.test_parser.ParserTests.test_structured_items_preserve_order_and_escape_html -v`
@@ -31,6 +31,7 @@ This is a dependency-light static site generator implemented in Python:
 - `src/parser.py` converts post metadata and Markdown body content into immutable dataclasses in `src/model.py`.
 - `src/media.py` validates `content/media/manifest.json`.
 - `src/authoring.py` is the shared local authoring/import API used by the CLI and local browser app; it stages post/media changes, assigns media IDs, and updates the manifest.
+- `src/workspaces.py` validates Author-compatible project folders and persists recent paths in the per-user XDG configuration directory; it must not store post content or credentials there.
 - `src/image_import.py` validates uploaded image data and converts BMP/TIFF/HEIC/HEIF/AVIF into WebP.
 - `src/webapp.py` provides the loopback-only authoring app; `templates/author.html.jinja` and `authoring_static/` contain its accessible UI.
 - `src/builder.py` is the build orchestrator: parses and validates every post, validates media ownership and references, renders Jinja, copies static assets, enforces the file limit, and performs an atomic output replacement.
@@ -39,7 +40,7 @@ This is a dependency-light static site generator implemented in Python:
 - `content/posts/*.txt` are post source records.
 - `content/media/vv/` and `content/media/manifest.json` are the media source and registry.
 
-The build reads all posts, including drafts, for validation. It publishes only `status: published` posts, sorted by descending UTC timestamp and then slug. The newest published post is rendered open; older posts remain closed. The final output is reproducible and has no external fonts, analytics, or remote assets.
+The build reads all posts, including drafts, for validation. It publishes only `status: published` posts, sorted by descending UTC timestamp and then slug. The newest published post is rendered open; older posts remain closed. The final output is reproducible and has no external fonts or analytics; explicitly authored YouTube embeds are the only remote media.
 
 ## Post and media conventions
 
@@ -49,6 +50,7 @@ New posts use YAML front matter and an ordered `items` list:
 - `gallery`: ordered media entries with `file` and `alt`.
 - `audio`: one MP3 `file`.
 - `document`: a TXT or HTML `file` is rendered as subitem content; PDF remains a link.
+- `youtube`: validated 11-character video ID; render only through `youtube-nocookie.com`, never arbitrary iframe URLs.
 
 Legacy posts with `## Short form`, `## Long form`, and optional `## Images` sections remain supported and are converted into the same subitem model. Preserve this compatibility when changing the parser.
 

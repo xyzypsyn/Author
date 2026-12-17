@@ -1,4 +1,4 @@
-# Static Site Generator Specification
+# Author — Static Site Generator Specification
 
 ## Purpose and current scope
 
@@ -9,11 +9,12 @@ subitems rendered through a shared template and stylesheet. The generated
 content does not depend on JavaScript. A local `z.js` script adds the
 prototype-inspired image lightbox as progressive enhancement.
 
-Implemented subitems are text, image gallery, MP3 audio, and document content.
-HTML and TXT documents are rendered inside their post subitem; PDF documents
-remain document links.
-YouTube embeds and public local serving are out of scope. A local browser-based
-authoring tool edits source records and previews the generated build.
+Implemented subitems are text, image gallery, MP3 audio, document content, and
+YouTube video embeds. HTML and TXT documents are rendered inside their post
+subitem; PDF documents remain document links. YouTube embeds use the
+`youtube-nocookie.com` privacy-enhanced domain; users manage upload and
+visibility in YouTube separately. Public local serving is out of scope. The
+local browser-based Author app creates source records and previews the build.
 
 ## Repository layout
 
@@ -64,6 +65,9 @@ items:
   - type: document
     title: "Long-form document"
     file: "00003.pdf"
+  - type: youtube
+    title: "Unlisted video"
+    video_id: "abcdefghijk"
 ---
 ```
 
@@ -78,6 +82,9 @@ Supported item types:
 - `document`: a `.txt`, `.pdf`, or `.html` file. TXT is Markdown-rendered as
   subitem content, HTML is rendered as sanitized subitem content, and PDF is
   linked from the post.
+- `youtube`: a YouTube video ID. The builder emits a responsive iframe using
+  `https://www.youtube-nocookie.com/embed/<id>`; unlisted visibility is
+  configured in YouTube, not by the site.
 
 The parser rejects unsupported types, malformed media IDs, and invalid item
 data. Item order is preserved in the generated page. Gallery alt text remains
@@ -166,9 +173,10 @@ subitem uses a shared wrapper with type-specific
 content inside. Image galleries use compact thumbnails and an accessible
 lightbox with previous/next navigation, Escape/backdrop close, and focus
 restoration. `z.css` provides responsive layout, visible keyboard focus,
-readable spacing, and constrained media. No analytics, cookies, remote fonts,
-or remote assets are used. Native `<details>`, `<img>`, and `<audio>` behavior
-must remain functional without JavaScript. Optional `site.email` and
+readable spacing, and constrained media. No analytics or remote fonts are used;
+YouTube embeds are the only remote media and may contact YouTube when loaded or
+played. Native `<details>`, `<img>`, and `<audio>` behavior must remain
+functional without JavaScript. Optional `site.email` and
 `site.phone` configuration values add contact links to the header; omit them
 to keep contact details private.
 
@@ -181,9 +189,11 @@ registry, not a second HTML generator. It:
 - imports supported media and allocates IDs without reuse;
 - provides keyboard-accessible controls and sanitized rich-text paste;
 - converts BMP, TIFF, HEIC/HEIF, and AVIF images to WebP; and
-- invokes the existing validation/build path and previews `build/`.
+- invokes the existing validation/build path and previews drafts in the
+  separate `.author-preview/` directory; deployable output in `build/` remains
+  published-only.
 
-Run it with `python generator.py author`; it binds to loopback only.
+Run it with `.venv/bin/author`; it binds to loopback only.
 
 Posts remain grouped by date in the index. Separate generated long-form pages
 can be considered later if actual content volume requires them; use stable
@@ -195,6 +205,8 @@ stylesheets, and other static files.
 
 The `unittest` suite verifies parsing and validation, HTML escaping, media
 manifest checks, ordered item rendering, media copying, newest-post disclosure
-state, reproducible builds, image normalization, and the local authoring route.
+state, draft-inclusive local previews, YouTube URL validation, workspace
+persistence, reproducible builds, image normalization, and the local authoring
+routes.
 The project requires Python 3.12+, Flask, Jinja2, Markdown, Pillow,
 pillow-heif, and PyYAML.

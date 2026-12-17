@@ -21,6 +21,7 @@ class Subitem:
     text_html: str = ""
     media: tuple[MediaReference, ...] = ()
     filename: str = ""
+    youtube_id: str = ""
 
 
 @dataclass(frozen=True)

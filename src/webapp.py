@@ -25,6 +25,8 @@ from .config import load_config
 from .frontmatter import SourceError
 from .image_import import normalize_image
 from .limits import MAX_DEPLOYED_FILE_BYTES
+from .parser import parse_post
+from .youtube import extract_youtube_video_id
 
 
 DOCUMENT_EXTENSIONS = {".html", ".pdf", ".txt"}
@@ -45,9 +47,12 @@ def create_app(project_root: Path) -> Flask:
         SESSION_COOKIE_SAMESITE="Lax",
     )
 
-    configured_paths = load_config(project_root).get("paths", {})
-    output_dir = project_root / configured_paths["output"]
-    site_title = load_config(project_root).get("site", {}).get("title", "Journal")
+    preview_dir = project_root / ".author-preview"
+    project_config = load_config(project_root)
+    site_title = project_config.get("site", {}).get("title", "Journal")
+    posts_dir = project_root / project_config.get("paths", {}).get(
+        "posts", "content/posts"
+    )
 
     @app.errorhandler(HTTPException)
     def handle_http_error(error: HTTPException):
@@ -59,7 +64,8 @@ def create_app(project_root: Path) -> Flask:
     def add_security_headers(response):
         response.headers.setdefault(
             "Content-Security-Policy",
-            "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+            "default-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; "
+            "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
         )
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
@@ -73,6 +79,44 @@ def create_app(project_root: Path) -> Flask:
             "author.html.jinja",
             csrf_token=token,
             site_title=site_title,
+            project_root=project_root,
+        )
+
+    @app.get("/posts")
+    def posts_page():
+        query = request.args.get("q", "").strip()
+        status_filter = request.args.get("status", "all")
+        if status_filter not in {"all", "published", "draft"}:
+            abort(400)
+
+        posts = []
+        parse_errors = []
+        for source in sorted(posts_dir.glob("*.txt")):
+            try:
+                posts.append(parse_post(source))
+            except (SourceError, OSError, UnicodeError) as exc:
+                parse_errors.append(str(exc))
+
+        posts.sort(key=lambda post: (post.timestamp, post.slug), reverse=True)
+        normalized_query = query.casefold()
+        filtered_posts = [
+            post
+            for post in posts
+            if (status_filter == "all" or post.status == status_filter)
+            and (
+                not normalized_query
+                or normalized_query in post.title.casefold()
+                or normalized_query in post.slug.casefold()
+                or normalized_query in post.summary.casefold()
+            )
+        ]
+        return render_template(
+            "posts.html.jinja",
+            posts=filtered_posts,
+            query=query,
+            status_filter=status_filter,
+            parse_errors=parse_errors,
+            project_root=project_root,
         )
 
     @app.post("/api/posts")
@@ -170,6 +214,14 @@ def create_app(project_root: Path) -> Flask:
                         normalized_items.append(
                             {"type": item_type, "title": title, "path": path}
                         )
+                    elif item_type == "youtube":
+                        video_id = extract_youtube_video_id(
+                            item.get("video_url"),
+                            "YouTube video",
+                        )
+                        normalized_items.append(
+                            {"type": "youtube", "title": title, "video_id": video_id}
+                        )
                     else:
                         raise SourceError(f"Unsupported content item type: {item_type}")
 
@@ -192,6 +244,17 @@ def create_app(project_root: Path) -> Flask:
                     build_error=str(exc),
                 ), 422
 
+            try:
+                build(project_root, include_drafts=True)
+            except (SourceError, FileNotFoundError) as exc:
+                return jsonify(
+                    saved=True,
+                    post=post_path.relative_to(project_root).as_posix(),
+                    published=published,
+                    drafts=drafts,
+                    preview_error=str(exc),
+                ), 422
+
             return jsonify(
                 saved=True,
                 post=post_path.relative_to(project_root).as_posix(),
@@ -210,11 +273,15 @@ def create_app(project_root: Path) -> Flask:
 
     @app.get("/preview/")
     def preview_index():
-        return send_from_directory(output_dir, "index.html")
+        try:
+            build(project_root, include_drafts=True)
+        except (SourceError, OSError, UnicodeError) as exc:
+            return render_template("author_error.html.jinja", message=str(exc)), 422
+        return send_from_directory(preview_dir, "index.html")
 
     @app.get("/preview/<path:filename>")
     def preview_asset(filename: str):
-        return send_from_directory(output_dir, filename)
+        return send_from_directory(preview_dir, filename)
 
     return app
 

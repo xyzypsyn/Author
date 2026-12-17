@@ -1,5 +1,8 @@
 /build/
 /build.tmp/
+/.author-preview/
+/.author-preview.tmp/
+/.author-preview.old/
 /.venv/
 __pycache__/
 *.py[cod]

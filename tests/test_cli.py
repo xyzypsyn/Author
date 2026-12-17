@@ -1,8 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from src.cli import create_post
+from src.cli import author_main, create_post
 from src.frontmatter import SourceError
 
 
@@ -43,6 +44,42 @@ class AddPostTests(unittest.TestCase):
             create_post(root, **kwargs)
             with self.assertRaises(SourceError):
                 create_post(root, **kwargs)
+
+    def test_author_command_targets_selected_project(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "content/posts").mkdir(parents=True)
+            (root / "content/media/vv").mkdir(parents=True)
+            (root / "templates").mkdir()
+            (root / "templates" / "index.html.jinja").touch()
+            (root / "templates" / "author.html.jinja").touch()
+            (root / "authoring_static").mkdir()
+            (root / "static").mkdir()
+            (root / "config.toml").write_text(
+                """[paths]
+posts = "content/posts"
+media = "content/media/vv"
+media_manifest = "content/media/manifest.json"
+templates = "templates"
+static = "static"
+output = "build"
+""",
+                encoding="utf-8",
+            )
+            (root / "content/media/manifest.json").write_text(
+                '{"assets": []}', encoding="utf-8"
+            )
+            state_path = root / "settings" / "state.json"
+
+            with (
+                patch("src.cli.workspace_state_path", return_value=state_path),
+                patch("src.webapp.run_authoring_app") as run_app,
+            ):
+                result = author_main(["--project-dir", str(root), "--port", "8766"])
+
+            self.assertEqual(result, 0)
+            run_app.assert_called_once_with(root, port=8766)
+            self.assertTrue(state_path.is_file())
 
 
 if __name__ == "__main__":

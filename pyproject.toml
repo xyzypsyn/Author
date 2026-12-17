@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "local-static-site-generator"
 version = "0.1.0"
-description = "A local-first Python static site generator"
+description = "A local-first authoring tool for static sites"
 requires-python = ">=3.12"
 dependencies = [
     "Flask>=3.1,<4",
@@ -17,6 +17,7 @@ dependencies = [
 ]
 
 [project.scripts]
+author = "src.cli:author_main"
 static-site-generator = "generator:main"
 
 [tool.setuptools]

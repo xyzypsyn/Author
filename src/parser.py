@@ -15,6 +15,7 @@ from .frontmatter import (
     split_source,
 )
 from .model import ImageReference, MediaReference, Post, Subitem
+from .youtube import extract_youtube_video_id
 
 
 HEADING_PATTERN = re.compile(r"^##[ \t]+(.+?)\s*$", re.MULTILINE)
@@ -22,7 +23,7 @@ IMAGE_PATTERN = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
 MEDIA_FILENAME_PATTERN = re.compile(r"^[0-9]{5}\.[a-z0-9]+$")
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 DOCUMENT_EXTENSIONS = {".html", ".pdf", ".txt"}
-SUBITEM_KINDS = {"gallery", "audio", "text", "document"}
+SUBITEM_KINDS = {"gallery", "audio", "text", "document", "youtube"}
 ALLOWED_DOCUMENT_TAGS = {
     "p", "br", "h1", "h2", "h3", "h4", "h5", "h6",
     "strong", "b", "em", "i", "u", "blockquote", "code", "pre",
@@ -233,7 +234,7 @@ def parse_items(value: object, source: Path) -> tuple[Subitem, ...]:
         kind = item.get("type")
         if not isinstance(kind, str) or kind not in SUBITEM_KINDS:
             raise SourceError(
-                f"{source}: item 'type' must be gallery, audio, text, or document"
+                f"{source}: item 'type' must be gallery, audio, text, document, or youtube"
             )
         title_value = item.get("title", "")
         if title_value is None:
@@ -277,6 +278,11 @@ def parse_items(value: object, source: Path) -> tuple[Subitem, ...]:
                 content = _require_item_text(item, "text", source)
                 text_html = render_markdown(content)
             subitems.append(Subitem(kind="text", title=title, text_html=text_html))
+        elif kind == "youtube":
+            video_id = extract_youtube_video_id(item.get("video_id"), str(source))
+            subitems.append(
+                Subitem(kind="youtube", title=title, youtube_id=video_id)
+            )
         else:
             filename = _validate_media_filename(item.get("file"), source, "document")
             subitems.append(Subitem(kind="document", title=title, filename=filename))

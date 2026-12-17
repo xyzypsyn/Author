@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Preview error — Author</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='author.css') }}">
+  </head>
+  <body>
+    <header>
+      <h1>Author could not build the preview</h1>
+      <nav class="app-nav" aria-label="Author pages">
+        <a href="/">New post</a>
+        <a href="/posts">Browse existing posts</a>
+      </nav>
+    </header>
+    <main>
+      <section class="error-panel" role="alert">
+        <p>{{ message }}</p>
+      </section>
+    </main>
+  </body>
+</html>

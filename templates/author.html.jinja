@@ -3,18 +3,22 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>A-U-T-H-O-R — {{ site_title }}</title>
+    <title>Author — {{ site_title }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='author.css') }}">
     <script src="{{ url_for('static', filename='author.js') }}" defer></script>
   </head>
   <body>
     <header>
-      <h1>A-U-T-H-O-R</h1>
-      <p>Automated Upload Tool for HTML &amp; Organized Resources</p>
+      <h1>Author</h1>
       <p>
         Authoring {{ site_title }}. Posts are saved locally; this tool only
         listens on this computer.
       </p>
+      <nav class="app-nav" aria-label="Author pages">
+        <a href="/">New post</a>
+        <a href="/posts">Browse existing posts</a>
+      </nav>
+      <p class="project-location">Project: <code>{{ project_root }}</code></p>
     </header>
     <main>
       <form id="post-form">
@@ -49,6 +53,7 @@
             <button type="button" data-add="gallery">Add image gallery</button>
             <button type="button" data-add="audio">Add audio</button>
             <button type="button" data-add="document">Add document</button>
+            <button type="button" data-add="youtube">Add YouTube video</button>
           </div>
           <ol id="items" aria-label="Ordered post content"></ol>
         </section>

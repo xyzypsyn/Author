@@ -170,6 +170,15 @@ Draft details.
             self.assertTrue((root / "build/vv/00001.png").is_file())
             self.assertTrue((root / "build/vv/00002.mp3").is_file())
             self.assertTrue((root / "build/z.js").is_file())
+            self.assertFalse((root / ".author-preview").exists())
+
+            self.assertEqual(build(root, include_drafts=True), (2, 1))
+            preview = (root / ".author-preview/index.html").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("unpublished-draft", preview)
+            self.assertIn("Draft preview only", preview)
+            self.assertNotIn("unpublished-draft", output)
 
             first_build = {
                 path.relative_to(root / "build"): path.read_bytes()

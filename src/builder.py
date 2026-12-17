@@ -14,12 +14,14 @@ from .parser import (
     render_markdown,
 )
 
-def build(project_root: Path) -> tuple[int, int]:
+def build(project_root: Path, *, include_drafts: bool = False) -> tuple[int, int]:
     config = __import__("src.config", fromlist=["load_config"]).load_config(project_root)
     posts_dir = project_root / config["paths"]["posts"]
     templates_dir = project_root / config["paths"]["templates"]
     static_dir = project_root / config["paths"]["static"]
-    output_dir = project_root / config["paths"]["output"]
+    output_dir = project_root / (
+        ".author-preview" if include_drafts else config["paths"]["output"]
+    )
     media_dir = project_root / config["paths"]["media"]
     legacy_images_dir = project_root / config["paths"].get("images", "content/media/images")
     manifest_path = project_root / config["paths"]["media_manifest"]
@@ -29,10 +31,10 @@ def build(project_root: Path) -> tuple[int, int]:
     if len(slugs) != len(set(slugs)):
         raise SourceError(f"{posts_dir}: duplicate post slugs are not allowed")
 
-    parsed_posts = [post for post in all_posts if post.status == "published"]
-    drafts = len(all_posts) - len(parsed_posts)
-
-    parsed_posts.sort(key=lambda post: (post.timestamp, post.slug), reverse=True)
+    all_posts.sort(key=lambda post: (post.timestamp, post.slug), reverse=True)
+    published_posts = [post for post in all_posts if post.status == "published"]
+    drafts = len(all_posts) - len(published_posts)
+    posts_to_render = all_posts if include_drafts else published_posts
     media_manifest = load_manifest(manifest_path)
 
     for path in media_dir.iterdir():
@@ -92,7 +94,7 @@ def build(project_root: Path) -> tuple[int, int]:
 
         published_names = {
             filename
-            for post in parsed_posts
+            for post in posts_to_render
             for subitem in post.subitems
             for filename in (
                 [image.filename for image in subitem.media]
@@ -115,7 +117,7 @@ def build(project_root: Path) -> tuple[int, int]:
             shutil.copy2(source_file, destination)
 
         enriched_posts = []
-        for post in parsed_posts:
+        for post in posts_to_render:
             enriched_subitems = []
             for subitem in post.subitems:
                 if subitem.kind == "document" and subitem.filename.lower().endswith(".html"):
@@ -179,4 +181,4 @@ def build(project_root: Path) -> tuple[int, int]:
         shutil.rmtree(temporary_dir, ignore_errors=True)
         raise
 
-    return len(parsed_posts), drafts
+    return len(published_posts), drafts
