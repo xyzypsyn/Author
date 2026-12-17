@@ -59,6 +59,7 @@ branch = "main"
             self.assertIn(b"Date and time", page.data)
             self.assertIn(b"Add image gallery", page.data)
             self.assertIn(b"Add YouTube video", page.data)
+            self.assertIn(b"Build published site", page.data)
             self.assertIn(b"Build and open site", page.data)
             self.assertIn(b"Deploy to Cloudflare Pages", page.data)
             self.assertIn(b'aria-live="polite"', page.data)
@@ -336,6 +337,22 @@ branch = "main"
             refreshed_author_page = client.get("/")
             self.assertIn(b"test-journal", refreshed_author_page.data)
             self.assertIn(b"Deploy to Cloudflare Pages", refreshed_author_page.data)
+            self.assertIn(b"Build published site", refreshed_author_page.data)
+
+            unauthorized_build = client.post("/build")
+            self.assertEqual(unauthorized_build.status_code, 403)
+            build_response = client.post(
+                "/build",
+                data={"csrf_token": csrf_token, "return_to": "/posts"},
+            )
+            self.assertEqual(build_response.status_code, 302)
+            self.assertEqual(build_response.headers["Location"], "/posts")
+            posts_page = client.get("/posts")
+            self.assertIn(b' class="delete-post-form"', posts_page.data)
+            self.assertIn(b"Built 1 published post(s)", posts_page.data)
+            posts_script = client.get("/authoring-static/posts.js")
+            self.assertEqual(posts_script.status_code, 200)
+            self.assertIn(b"window.confirm", posts_script.data)
 
             unauthorized_preview = client.post("/api/built-site-preview")
             self.assertEqual(unauthorized_preview.status_code, 403)
@@ -364,6 +381,22 @@ branch = "main"
                     "nosniff",
                 )
 
+            unconfirmed_delete = client.post(
+                "/posts/working-draft/delete",
+                data={"csrf_token": csrf_token},
+            )
+            self.assertEqual(unconfirmed_delete.status_code, 400)
+            delete_response = client.post(
+                "/posts/working-draft/delete",
+                data={"csrf_token": csrf_token, "confirm": "yes"},
+            )
+            self.assertEqual(delete_response.status_code, 302)
+            self.assertFalse((root / "content/posts/2026-12-17-working-draft.txt").exists())
+            rebuilt_posts = client.get("/posts")
+            self.assertIn(b"Deleted 'working-draft'", rebuilt_posts.data)
+            self.assertNotIn(b'data-post-title="Working draft"', rebuilt_posts.data)
+            release_site = (root / "release/index.html").read_text(encoding="utf-8")
+            self.assertNotIn("working-draft", release_site)
 
 if __name__ == "__main__":
     unittest.main()

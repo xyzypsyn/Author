@@ -4,8 +4,9 @@ import unittest
 from pathlib import Path
 
 from src.authoring import (
-    create_post,
     audit_media,
+    create_post,
+    delete_post,
     get_post_editor_record,
     get_post_history,
     get_post_record,
@@ -18,6 +19,96 @@ from src.parser import parse_post
 
 
 class AuthoringTests(unittest.TestCase):
+    def test_delete_post_removes_owned_media_history_and_manifest_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            photo = root / "photo.png"
+            photo.write_bytes(b"image")
+            source = create_post(
+                root,
+                title="Remove me",
+                slug="remove-me",
+                timestamp="2026-12-15T12:00:00Z",
+                status="published",
+                items=[
+                    {"type": "text", "text": "Post body."},
+                    {
+                        "type": "gallery",
+                        "media": [{"path": photo, "alt": "Photo"}],
+                    },
+                ],
+            )
+            updated = update_post(
+                root,
+                slug="remove-me",
+                title="Remove me",
+                timestamp="2026-12-16T12:00:00Z",
+                status="published",
+                summary="",
+                items=[
+                    {"type": "text", "text": "Updated body."},
+                    {
+                        "type": "gallery",
+                        "media": [{"file": "00001.png", "alt": "Photo"}],
+                    },
+                ],
+            )
+            self.assertFalse(source.exists())
+            self.assertEqual(len(get_post_history(root, "remove-me")), 1)
+
+            deleted_source, media_count = delete_post(root, slug="remove-me")
+
+            self.assertEqual(deleted_source, updated)
+            self.assertEqual(media_count, 1)
+            self.assertFalse(updated.exists())
+            self.assertFalse((root / "content/media/vv/00001.png").exists())
+            manifest = json.loads(
+                (root / "content/media/manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["assets"], [])
+            self.assertEqual(manifest["last_allocated_id"], 1)
+            self.assertEqual(get_post_history(root, "remove-me"), [])
+            self.assertEqual(audit_media(root), [])
+
+    def test_delete_post_refuses_media_referenced_by_another_post(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            photo = root / "photo.png"
+            photo.write_bytes(b"image")
+            create_post(
+                root,
+                slug="media-owner",
+                post_date="2026-12-15",
+                items=[{"type": "gallery", "media": [{"path": photo}]}],
+            )
+            other_post = create_post(
+                root,
+                slug="other-post",
+                post_date="2026-12-16",
+                items=[{"type": "text", "text": "Other post."}],
+            )
+            other_post.write_text(
+                """---
+title: Other post
+slug: other-post
+timestamp: 2026-12-16T00:00:00Z
+status: draft
+items:
+  - type: gallery
+    media:
+      - file: 00001.png
+        alt: Shared
+---
+""",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(SourceError, "references media owned"):
+                delete_post(root, slug="media-owner")
+
+            self.assertTrue(other_post.exists())
+            self.assertTrue((root / "content/media/vv/00001.png").exists())
+
     def test_update_post_moves_record_and_preserves_media_ids_with_backup(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

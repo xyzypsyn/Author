@@ -26,6 +26,12 @@
       <p class="project-location">Project: <code>{{ project_root }}</code></p>
     </header>
     <main>
+      {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+      <p role="{% if category == 'error' %}alert{% else %}status{% endif %}">{{ message }}</p>
+      {% endfor %}
+      {% endwith %}
+
       <section aria-labelledby="built-site-heading">
         <h2 id="built-site-heading">View the built site</h2>
         <p>
@@ -35,6 +41,11 @@
         </p>
         <button id="open-built-site" type="button">Build and open site</button>
         <p id="built-site-message" role="status" aria-live="polite"></p>
+        <form method="post" action="/build">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="return_to" value="/">
+          <button type="submit">Build published site</button>
+        </form>
       </section>
 
       <form

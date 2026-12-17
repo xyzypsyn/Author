@@ -102,6 +102,7 @@ To view the deployable site in its own browser window, click **Build and open
 site** in Author. It rebuilds the published output, serves the configured
 directory using a loopback-only Python HTTP server, and stops being available
 when Author closes. Drafts are not included.
+Use **Build published site** to rebuild without opening another window.
 
 Open **Settings** in the browser to choose the build output directory and,
 optionally, enable Cloudflare Pages deployment. The settings page can load

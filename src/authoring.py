@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -720,6 +721,141 @@ def update_post(
         shutil.rmtree(stage_dir, ignore_errors=True)
 
     return destination
+
+
+def delete_post(project_root: Path, *, slug: str) -> tuple[Path, int]:
+    """Delete a post, its owned media, and its saved revisions transactionally."""
+    if not isinstance(slug, str) or SLUG_PATTERN.fullmatch(slug) is None:
+        raise SourceError("slug may contain only lowercase letters, digits, and hyphens")
+    source, _ = _find_post(project_root, slug)
+    if source.is_symlink():
+        raise SourceError(f"{source}: refusing to delete a symbolic-link post")
+
+    posts_dir, media_dir, manifest_path = _post_paths(project_root)
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise SourceError(f"{manifest_path}: media manifest is missing or invalid")
+    manifest, registered_assets = _read_manifest(manifest_path)
+    owned_files = {
+        filename
+        for filename, asset in registered_assets.items()
+        if asset["post"] == slug
+    }
+
+    for existing_source in sorted(posts_dir.glob("*.txt")):
+        existing_post = parse_post(existing_source)
+        if existing_post.slug == slug:
+            continue
+        for item in existing_post.subitems:
+            if item.kind == "gallery":
+                referenced_files = {media.filename for media in item.media}
+            elif item.kind in {"audio", "document"}:
+                referenced_files = {item.filename}
+            else:
+                referenced_files = set()
+            if owned_files.intersection(referenced_files):
+                raise SourceError(
+                    f"{existing_post.slug}: references media owned by '{slug}'; "
+                    "refusing to delete shared or mismatched media"
+                )
+
+    paths_to_remove = [source]
+    for filename in sorted(owned_files):
+        media_path = media_dir / filename
+        if media_path.is_symlink():
+            raise SourceError(f"{media_path}: refusing to delete a symbolic-link asset")
+        if media_path.exists():
+            if not media_path.is_file():
+                raise SourceError(f"{media_path}: media asset is not a regular file")
+            paths_to_remove.append(media_path)
+
+    history_root = project_root / ".author-history"
+    if history_root.is_symlink():
+        raise SourceError(f"{history_root}: refusing to modify a symbolic-link history")
+    history_revisions = get_post_history(project_root, slug)
+    history_paths = [
+        history_root / revision["revision"] for revision in history_revisions
+    ]
+    paths_to_remove.extend(history_paths)
+
+    updated_manifest = dict(manifest)
+    updated_manifest["assets"] = [
+        asset for asset in manifest["assets"] if asset.get("post") != slug
+    ]
+    stage_directories: dict[Path, Path] = {}
+    moved_paths: list[tuple[Path, Path]] = []
+    manifest_installed = False
+
+    def stage_for(parent: Path) -> Path:
+        parent = parent.resolve()
+        if parent not in stage_directories:
+            stage_parent = parent.parent
+            if os.stat(parent).st_dev != os.stat(stage_parent).st_dev:
+                stage_parent = parent
+            try:
+                stage = tempfile.mkdtemp(
+                    prefix=".authoring-delete-",
+                    dir=stage_parent,
+                )
+            except PermissionError:
+                if stage_parent == parent:
+                    raise
+                stage = tempfile.mkdtemp(
+                    prefix=".authoring-delete-",
+                    dir=parent,
+                )
+            stage_directories[parent] = Path(stage)
+        return stage_directories[parent]
+
+    try:
+        manifest_stage = stage_for(manifest_path.parent)
+        staged_manifest = manifest_stage / "manifest.new"
+        with staged_manifest.open("w", encoding="utf-8") as handle:
+            json.dump(updated_manifest, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+
+        for index, path in enumerate(paths_to_remove):
+            staged_path = stage_for(path.parent) / f"item-{index}"
+            path.replace(staged_path)
+            moved_paths.append((path, staged_path))
+
+        manifest_backup = manifest_stage / "manifest.backup"
+        manifest_path.replace(manifest_backup)
+        moved_paths.append((manifest_path, manifest_backup))
+        staged_manifest.replace(manifest_path)
+        manifest_installed = True
+    except Exception as exc:
+        rollback_errors = []
+        if manifest_installed and manifest_path.exists():
+            try:
+                manifest_path.unlink()
+            except OSError as rollback_error:
+                rollback_errors.append(str(rollback_error))
+        for original, staged in reversed(moved_paths):
+            if staged.exists():
+                try:
+                    staged.replace(original)
+                except OSError as rollback_error:
+                    rollback_errors.append(str(rollback_error))
+        if rollback_errors:
+            raise SourceError(
+                f"Unable to delete '{slug}' and rollback failed: "
+                + "; ".join(rollback_errors)
+            ) from exc
+        for stage in stage_directories.values():
+            shutil.rmtree(stage)
+        raise
+
+    try:
+        for stage in stage_directories.values():
+            shutil.rmtree(stage)
+    except OSError as exc:
+        raise SourceError(
+            f"Deleted '{slug}' and its media, but could not remove staged backup "
+            f"{stage}: {exc}"
+        ) from exc
+    return source, len(owned_files)
 
 
 def get_post_history(project_root: Path, slug: str) -> list[dict[str, str]]:

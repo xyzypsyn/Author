@@ -9,6 +9,7 @@ import yaml
 from .authoring import (
     audit_media,
     create_post as create_authored_post,
+    delete_post,
     get_post_history,
     get_post_record,
     restore_post_revision,
@@ -44,6 +45,7 @@ def run_cli_menu(project_root: Path, input_fn=input) -> int:
         print("  3. List posts")
         print("  4. Deploy with Wrangler")
         print("  5. Switch or create site project")
+        print("  6. Delete a post")
         print("  q. Quit")
         try:
             choice = input_fn("Select an action: ").strip().lower()
@@ -82,7 +84,26 @@ def run_cli_menu(project_root: Path, input_fn=input) -> int:
             except (OSError, SourceError, ValueError) as exc:
                 print(f"Project selection failed: {exc}", file=sys.stderr)
             continue
-        print("Choose 1, 2, 3, 4, 5, or q.")
+        if choice == "6":
+            slug = input_fn("Post slug to delete: ").strip()
+            if not slug:
+                print("A post slug is required.")
+                continue
+            confirm = input_fn(
+                f"Permanently delete '{slug}' and its owned media? [y/N]: "
+            ).strip().lower()
+            if confirm in {"y", "yes"}:
+                author_main(
+                    [
+                        "--project-dir",
+                        str(project_root),
+                        "delete",
+                        slug,
+                        "--yes",
+                    ]
+                )
+            continue
+        print("Choose 1, 2, 3, 4, 5, 6, or q.")
 
 
 def author_main(argv: list[str] | None = None) -> int:
@@ -181,6 +202,19 @@ def author_main(argv: list[str] | None = None) -> int:
     add_project_dir_option(edit_parser)
     edit_parser.add_argument("slug")
     edit_parser.add_argument("--file", type=Path, required=True)
+
+    delete_parser = subparsers.add_parser(
+        "delete",
+        help="permanently delete a post and its owned media",
+    )
+    add_project_dir_option(delete_parser)
+    delete_parser.add_argument("slug")
+    delete_parser.add_argument(
+        "--yes",
+        action="store_true",
+        required=True,
+        help="confirm permanently deleting the post and its owned media",
+    )
 
     history_parser = subparsers.add_parser(
         "history",
@@ -354,6 +388,26 @@ def author_main(argv: list[str] | None = None) -> int:
             print(f"Edit failed: {exc}", file=sys.stderr)
             return 1
         print(f"Updated {destination}")
+        return 0
+    if command == "delete":
+        try:
+            _, media_count = delete_post(project_root, slug=args.slug)
+        except (SourceError, OSError, UnicodeError) as exc:
+            print(f"Delete failed: {exc}", file=sys.stderr)
+            return 1
+        try:
+            published, drafts = build(project_root)
+        except (SourceError, OSError, UnicodeError) as exc:
+            print(
+                f"Deleted '{args.slug}' and {media_count} owned media asset(s), "
+                f"but the published site could not be rebuilt: {exc}",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            f"Deleted '{args.slug}' and {media_count} owned media asset(s). "
+            f"Built {published} published post(s); skipped {drafts} draft(s)."
+        )
         return 0
     if command == "history":
         try:

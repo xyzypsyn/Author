@@ -268,6 +268,33 @@ output = "build"
         self.assertEqual(result, 0)
         build_site.assert_called_once_with(root)
 
+    def test_cli_delete_requires_confirmation_removes_post_and_rebuilds(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = create_authored_post(
+                root,
+                title="Delete from CLI",
+                slug="delete-from-cli",
+                timestamp="2026-12-16T12:00:00Z",
+                status="draft",
+                items=[{"type": "text", "text": "Remove this post."}],
+            )
+            output = StringIO()
+            with (
+                patch("src.cli.select_author_project", return_value=root),
+                patch("src.cli.workspace_state_path"),
+                patch("src.cli.build", return_value=(0, 0)) as build_site,
+                redirect_stdout(output),
+            ):
+                result = author_main(
+                    ["delete", "delete-from-cli", "--yes", "--project-dir", str(root)]
+                )
+
+        self.assertEqual(result, 0)
+        self.assertFalse(source.exists())
+        self.assertIn("Deleted 'delete-from-cli'", output.getvalue())
+        build_site.assert_called_once_with(root)
+
     def test_author_list_filters_posts_and_preview_includes_drafts(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from flask import (
     Flask,
     abort,
+    flash,
     jsonify,
     redirect,
     render_template,
@@ -24,6 +25,7 @@ from .authoring import (
     RevisionConflict,
     audit_media,
     create_post,
+    delete_post,
     get_post_editor_record,
     get_post_history,
     get_post_record,
@@ -147,6 +149,16 @@ def create_app(project_root: Path) -> Flask:
             "pages_project_name": settings["project_name"],
             "pages_branch": settings["branch"],
         }
+
+    def require_local_csrf() -> None:
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.host:
+            abort(403)
+
+        expected_token = session.get("csrf_token", "")
+        supplied_token = request.form.get("csrf_token", "")
+        if not expected_token or not hmac.compare_digest(expected_token, supplied_token):
+            abort(403)
 
     @app.errorhandler(HTTPException)
     def handle_http_error(error: HTTPException):
@@ -307,6 +319,7 @@ def create_app(project_root: Path) -> Flask:
 
     @app.get("/posts")
     def posts_page():
+        token = session.setdefault("csrf_token", secrets.token_urlsafe(32))
         query = request.args.get("q", "").strip()
         status_filter = request.args.get("status", "all")
         if status_filter not in {"all", "published", "draft"}:
@@ -340,7 +353,58 @@ def create_app(project_root: Path) -> Flask:
             status_filter=status_filter,
             parse_errors=parse_errors,
             project_root=project_root,
+            csrf_token=token,
         )
+
+    @app.post("/build")
+    def build_site_page():
+        require_local_csrf()
+        return_to = request.form.get("return_to")
+        destination = return_to if return_to in {"/", "/posts"} else "/"
+        try:
+            published, drafts = build(project_root)
+            output_dir = output_directory(project_root, load_config(project_root))
+        except (SourceError, OSError, UnicodeError, ValueError) as exc:
+            flash(f"Build failed: {exc}", "error")
+        else:
+            flash(
+                f"Built {published} published post(s), skipped {drafts} draft(s), "
+                f"to {output_dir}.",
+                "success",
+            )
+        return redirect(destination)
+
+    @app.post("/posts/<slug>/delete")
+    def delete_post_page(slug: str):
+        require_local_csrf()
+        if request.form.get("confirm") != "yes":
+            abort(400)
+        try:
+            _, media_count = delete_post(project_root, slug=slug)
+        except (SourceError, OSError, UnicodeError) as exc:
+            flash(f"Delete failed: {exc}", "error")
+            return redirect("/posts")
+
+        media_summary = (
+            f"{media_count} owned media asset(s)"
+            if media_count
+            else "no owned media assets"
+        )
+        try:
+            published, drafts = build(project_root)
+        except (SourceError, OSError, UnicodeError) as exc:
+            flash(
+                f"Deleted '{slug}' and {media_summary}, but the published site "
+                f"could not be rebuilt: {exc}",
+                "error",
+            )
+        else:
+            flash(
+                f"Deleted '{slug}' and {media_summary}. Rebuilt {published} "
+                f"published post(s); skipped {drafts} draft(s).",
+                "success",
+            )
+        return redirect("/posts")
 
     @app.post("/api/posts")
     @app.put("/api/posts/<slug>")

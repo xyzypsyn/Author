@@ -116,6 +116,12 @@ preserves the slug and existing media IDs. Author keeps recoverable post and
 manifest snapshots in `.author-history/`; the Revision history page can restore
 a saved version. Restoring a revision does not restore deleted media files.
 
+The **Delete post** button on the Browse page permanently removes that post,
+its media assets, and its saved revisions after confirmation. The published
+site is rebuilt after deletion. The CLI equivalent is
+`.venv/bin/author --project-dir "$HOME/blogs/f21p" delete my-post --yes`.
+Deleted media IDs remain reserved and are not reused.
+
 Text supports Markdown and sanitized formatted clipboard content. For galleries,
 add descriptive alt text for accessibility. Audio must be MP3. TXT and HTML
 documents are rendered as post content; PDFs are linked. YouTube items use the
@@ -180,6 +186,9 @@ On the Author page, **Build and open site** rebuilds the published output
 directory configured in Settings and opens `index.html` in a new browser
 window. It uses a Python HTTP server bound to `127.0.0.1`; the preview is
 available only while Author is running, and drafts are excluded.
+Use **Build published site** when you want to rebuild without opening a
+browser. It is available on both the Author and Browse existing posts pages;
+building never deploys automatically.
 
 ### Enable Wrangler deployment from Author
 
