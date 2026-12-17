@@ -51,7 +51,12 @@ def normalize_image(source: Path, destination_dir: Path) -> Path:
                 image_format = image.format
                 image.verify()
             if image_format not in IMAGE_EXTENSIONS_BY_FORMAT[extension]:
-                raise SourceError(f"{source}: file contents do not match its extension")
+                actual_format = image_format or "unknown format"
+                expected_formats = ", ".join(sorted(IMAGE_EXTENSIONS_BY_FORMAT[extension]))
+                raise SourceError(
+                    f"{source}: file contents are {actual_format}, "
+                    f"but the {extension} extension requires {expected_formats}"
+                )
 
             if extension in IMAGE_EXTENSIONS:
                 return source

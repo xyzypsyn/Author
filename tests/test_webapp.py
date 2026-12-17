@@ -68,6 +68,10 @@ output = "build"
             css_response = client.get("/authoring-static/author.css")
             self.assertEqual(css_response.status_code, 200)
             css_response.close()
+            js_response = client.get("/authoring-static/author.js")
+            self.assertEqual(js_response.status_code, 200)
+            self.assertIn(b"from this upload", js_response.data)
+            js_response.close()
 
             with client.session_transaction() as session:
                 csrf_token = session["csrf_token"]

@@ -225,7 +225,7 @@
     return editor;
   }
 
-  function refreshSelectedFiles(block, fileInput, altList) {
+  function refreshSelectedFiles(block, fileInput, altList, altValues = []) {
     altList.replaceChildren();
     Array.from(fileInput.files || []).forEach((file, index) => {
       const row = document.createElement("li");
@@ -237,10 +237,26 @@
         alt.type = "text";
         alt.autocomplete = "off";
         alt.dataset.altIndex = String(index);
+        alt.value = altValues[index] || "";
         alt.setAttribute("aria-label", `Alt text for ${file.name} (optional)`);
         const label = document.createElement("label");
         label.append("Alt text (optional) ", alt);
         row.append(label);
+        row.append(
+          makeButton("Remove image", `Remove ${file.name} from this upload`, () => {
+            const files = Array.from(fileInput.files || []);
+            const values = Array.from(
+              altList.querySelectorAll("[data-alt-index]"),
+              (input) => input.value,
+            );
+            files.splice(index, 1);
+            values.splice(index, 1);
+            const transfer = new DataTransfer();
+            files.forEach((selectedFile) => transfer.items.add(selectedFile));
+            fileInput.files = transfer.files;
+            refreshSelectedFiles(block, fileInput, altList, values);
+          }),
+        );
       }
       altList.append(row);
     });

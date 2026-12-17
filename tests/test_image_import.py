@@ -32,7 +32,10 @@ class ImageImportTests(unittest.TestCase):
             source = root / "photo.png"
             Image.new("RGB", (2, 2), "red").save(source, format="JPEG")
 
-            with self.assertRaisesRegex(SourceError, "do not match its extension"):
+            with self.assertRaisesRegex(
+                SourceError,
+                r"file contents are JPEG, but the \.png extension requires PNG",
+            ):
                 normalize_image(source, root / "converted")
 
     def test_rejects_image_above_deployment_limit(self) -> None:
