@@ -31,7 +31,7 @@
   }
 
   document.querySelectorAll(".delete-post-form").forEach((form) => {
-    form.addEventListener("submit", (event) => {
+    form.addEventListener("submit", async (event) => {
       if (form.dataset.confirmed === "true") return;
       event.preventDefault();
 
@@ -46,7 +46,27 @@
 
       form.dataset.confirmed = "true";
       form.elements.confirm.value = "yes";
-      form.submit();
+      const deleteButton = form.querySelector("button");
+      const deleteMessage = form.querySelector(".delete-post-message");
+      deleteButton.disabled = true;
+
+      try {
+        const response = await fetch(form.dataset.apiAction, {
+          method: "POST",
+          body: new FormData(form),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Unable to delete the post.");
+        }
+        window.location.assign("/posts");
+      } catch (error) {
+        form.dataset.confirmed = "false";
+        form.elements.confirm.value = "";
+        deleteButton.disabled = false;
+        deleteMessage.textContent =
+          error.message || "Unable to delete the post.";
+      }
     });
   });
 })();

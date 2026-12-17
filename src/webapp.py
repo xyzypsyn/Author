@@ -154,6 +154,44 @@ def create_app(project_root: Path) -> Flask:
             "pages_branch": settings["branch"],
         }
 
+    def author_output_summary() -> dict[str, object]:
+        config = load_config(project_root)
+        output_dir = output_directory(project_root, config)
+        try:
+            output_display = output_dir.relative_to(project_root).as_posix()
+        except ValueError:
+            output_display = str(output_dir)
+
+        index_path = output_dir / "index.html"
+        index_exists = index_path.is_file()
+        output_file_count = (
+            sum(1 for path in output_dir.rglob("*") if path.is_file())
+            if output_dir.is_dir()
+            else 0
+        )
+
+        published_count = 0
+        draft_count = 0
+        if posts_dir.is_dir():
+            for source in sorted(posts_dir.glob("*.txt")):
+                try:
+                    post = parse_post(source)
+                except (SourceError, OSError, UnicodeError):
+                    continue
+                if post.status == "published":
+                    published_count += 1
+                else:
+                    draft_count += 1
+
+        return {
+            "output_dir": str(output_dir),
+            "output_dir_display": output_display,
+            "index_exists": index_exists,
+            "output_file_count": output_file_count,
+            "published_count": published_count,
+            "draft_count": draft_count,
+        }
+
     def require_local_csrf() -> None:
         origin = request.headers.get("Origin")
         if origin:
@@ -180,7 +218,8 @@ def create_app(project_root: Path) -> Flask:
     def add_security_headers(response):
         response.headers.setdefault(
             "Content-Security-Policy",
-            "default-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; "
+            "default-src 'self'; img-src 'self' blob:; "
+            "frame-src 'self' https://www.youtube-nocookie.com; "
             "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
         )
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -200,6 +239,7 @@ def create_app(project_root: Path) -> Flask:
             edit_slug="",
             initial_post=None,
             **author_deployment_context(),
+            **author_output_summary(),
         )
 
     @app.get("/edit/<slug>")
@@ -218,6 +258,7 @@ def create_app(project_root: Path) -> Flask:
             edit_slug=slug,
             initial_post=initial_post,
             **author_deployment_context(),
+            **author_output_summary(),
         )
 
     @app.get("/settings")
@@ -389,24 +430,31 @@ def create_app(project_root: Path) -> Flask:
         require_local_csrf()
         try:
             published, drafts = build(project_root)
-            output_dir = output_directory(project_root, load_config(project_root))
+            summary = author_output_summary()
         except (SourceError, OSError, UnicodeError, ValueError) as exc:
             return jsonify(error=f"Build failed: {exc}"), 400
         return jsonify(
             built=True,
             published=published,
             drafts=drafts,
-            output=str(output_dir),
+            output=summary["output_dir"],
+            output_display=summary["output_dir_display"],
+            index_exists=summary["index_exists"],
+            output_file_count=summary["output_file_count"],
         )
 
+    @app.post("/api/posts/<slug>/delete", endpoint="delete_post_api")
     @app.post("/posts/<slug>/delete")
     def delete_post_page(slug: str):
+        api_request = request.path.startswith("/api/")
         require_local_csrf()
         if request.form.get("confirm") != "yes":
             abort(400)
         try:
             _, media_count = delete_post(project_root, slug=slug)
         except (SourceError, OSError, UnicodeError) as exc:
+            if api_request:
+                return jsonify(error=f"Delete failed: {exc}"), 400
             flash(f"Delete failed: {exc}", "error")
             return redirect("/posts")
 
@@ -429,6 +477,8 @@ def create_app(project_root: Path) -> Flask:
                 f"published post(s); skipped {drafts} draft(s).",
                 "success",
             )
+        if api_request:
+            return jsonify(deleted=True)
         return redirect("/posts")
 
     @app.post("/api/posts")
@@ -609,6 +659,7 @@ def create_app(project_root: Path) -> Flask:
                     preview_error=str(exc),
                 ), 422
 
+            summary = author_output_summary()
             return jsonify(
                 saved=True,
                 post=post_path.relative_to(project_root).as_posix(),
@@ -616,6 +667,11 @@ def create_app(project_root: Path) -> Flask:
                 published=published,
                 drafts=drafts,
                 preview="/preview/",
+                published_preview="/published-preview/",
+                output=summary["output_dir"],
+                output_display=summary["output_dir_display"],
+                index_exists=summary["index_exists"],
+                output_file_count=summary["output_file_count"],
             ), 201 if slug is None else 200
         except KeyError as exc:
             return jsonify(error=f"Missing form field: {exc.args[0]}"), 400
@@ -682,6 +738,27 @@ def create_app(project_root: Path) -> Flask:
     @app.get("/preview/<path:filename>")
     def preview_asset(filename: str):
         return send_from_directory(preview_dir, filename)
+
+    @app.get("/published-preview")
+    def published_preview_redirect():
+        return redirect("/published-preview/")
+
+    @app.get("/published-preview/")
+    def published_preview_index():
+        try:
+            build(project_root)
+            output_dir = output_directory(project_root, load_config(project_root))
+        except (SourceError, OSError, UnicodeError, ValueError) as exc:
+            return render_template("author_error.html.jinja", message=str(exc)), 422
+        return send_from_directory(output_dir, "index.html")
+
+    @app.get("/published-preview/<path:filename>")
+    def published_preview_asset(filename: str):
+        try:
+            output_dir = output_directory(project_root, load_config(project_root))
+        except (SourceError, OSError, ValueError) as exc:
+            return render_template("author_error.html.jinja", message=str(exc)), 422
+        return send_from_directory(output_dir, filename)
 
     return app
 

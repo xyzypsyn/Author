@@ -385,11 +385,13 @@ branch = "main"
             self.assertEqual(build_response.headers["Location"], "/posts")
             posts_page = client.get("/posts")
             self.assertIn(b' class="delete-post-form"', posts_page.data)
+            self.assertIn(b'data-api-action="/api/posts/', posts_page.data)
             self.assertIn(b"Built 1 published post(s)", posts_page.data)
             posts_script = client.get("/authoring-static/posts.js")
             self.assertEqual(posts_script.status_code, 200)
             self.assertIn(b"window.confirm", posts_script.data)
             self.assertIn(b"/api/build", posts_script.data)
+            self.assertIn(b"/api/posts/", posts_script.data)
             self.assertNotIn(b"Stale site-local Author script", posts_script.data)
             posts_script.close()
 
@@ -435,16 +437,25 @@ branch = "main"
                 draft_preview = response.read().decode("utf-8")
                 self.assertIn("working-draft", draft_preview)
 
+            cross_origin_delete = client.post(
+                "/api/posts/working-draft/delete",
+                data={"csrf_token": csrf_token, "confirm": "yes"},
+                headers={"Origin": "http://attacker.example"},
+            )
+            self.assertEqual(cross_origin_delete.status_code, 403)
             unconfirmed_delete = client.post(
                 "/posts/working-draft/delete",
                 data={"csrf_token": csrf_token},
             )
             self.assertEqual(unconfirmed_delete.status_code, 400)
             delete_response = client.post(
-                "/posts/working-draft/delete",
+                "/api/posts/working-draft/delete",
                 data={"csrf_token": csrf_token, "confirm": "yes"},
+                headers={"Origin": "http://localhost"},
+                base_url="http://localhost",
             )
-            self.assertEqual(delete_response.status_code, 302)
+            self.assertEqual(delete_response.status_code, 200)
+            self.assertTrue(delete_response.json["deleted"])
             self.assertFalse((root / "content/posts/2026-12-17-working-draft.txt").exists())
             rebuilt_posts = client.get("/posts")
             self.assertIn(b"Deleted 'working-draft'", rebuilt_posts.data)

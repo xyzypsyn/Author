@@ -85,12 +85,14 @@
             <form
               class="delete-post-form"
               action="/posts/{{ post.slug }}/delete"
+              data-api-action="{{ url_for('delete_post_api', slug=post.slug) }}"
               method="post"
               data-post-title="{{ post.title or post.slug }}"
             >
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="confirm" value="">
               <button type="submit">Delete post</button>
+              <p class="delete-post-message" role="alert" aria-live="polite"></p>
             </form>
           </article>
         </li>
