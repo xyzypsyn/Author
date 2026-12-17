@@ -18,6 +18,7 @@
         <a href="/">New post</a>
         <a href="/posts">Browse existing posts</a>
         <a href="/media">Media audit</a>
+        <a href="/settings">Settings</a>
         {% if editing %}
         <a href="{{ url_for('post_history_page', slug=edit_slug) }}">Revision history</a>
         {% endif %}

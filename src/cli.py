@@ -36,12 +36,62 @@ def clean_generated_outputs(project_root: Path) -> None:
             path.unlink()
 
 
+def run_cli_menu(project_root: Path, input_fn=input) -> int:
+    while True:
+        print(f"\nAuthor — {project_root}")
+        print("  1. Open browser editor")
+        print("  2. Build published site")
+        print("  3. List posts")
+        print("  4. Deploy with Wrangler")
+        print("  5. Switch or create site project")
+        print("  q. Quit")
+        try:
+            choice = input_fn("Select an action: ").strip().lower()
+        except EOFError:
+            return 0
+        if choice in {"q", "quit", "0"}:
+            return 0
+        if choice == "1":
+            from .webapp import run_authoring_app
+
+            try:
+                run_authoring_app(project_root)
+            except (OSError, SourceError, ValueError) as exc:
+                print(f"Author GUI failed: {exc}", file=sys.stderr)
+                return 1
+            return 0
+        if choice in {"2", "3"}:
+            command = "build" if choice == "2" else "list"
+            author_main(["--project-dir", str(project_root), command])
+            continue
+        if choice == "4":
+            confirm = input_fn(
+                "Deploy the published site to Cloudflare Pages now? [y/N]: "
+            ).strip().lower()
+            if confirm in {"y", "yes"}:
+                author_main(["--project-dir", str(project_root), "deploy"])
+            continue
+        if choice == "5":
+            try:
+                project_root = select_author_project(
+                    setup=True,
+                    state_file=workspace_state_path(),
+                    interactive=True,
+                    initialize_if_empty=True,
+                )
+            except (OSError, SourceError, ValueError) as exc:
+                print(f"Project selection failed: {exc}", file=sys.stderr)
+            continue
+        print("Choose 1, 2, 3, 4, 5, or q.")
+
+
 def author_main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="author",
-        description="Create and build a local static site.",
+        description="Author and publish a local static site.",
         epilog=(
-            "Run `author` with no command to open the browser-based authoring app. "
+            "Run `author` in a terminal for the interactive command menu; "
+            "use `author --gui` to open the browser editor. "
             "Use `author <command> --help` for command-specific options."
         ),
     )
@@ -53,9 +103,15 @@ def author_main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--setup",
         action="store_true",
-        help="choose or reopen an Author project before serving (legacy option)",
+        help="choose or initialize a site project before opening the menu or GUI",
     )
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "-g",
+        "--gui",
+        action="store_true",
+        help="open the browser-based authoring app",
+    )
     subparsers = parser.add_subparsers(dest="command")
 
     def add_project_dir_option(command_parser: argparse.ArgumentParser) -> None:
@@ -81,8 +137,8 @@ def author_main(argv: list[str] | None = None) -> int:
 
     setup_parser = subparsers.add_parser(
         "setup",
-        help="choose or remember an Author project",
-        description="Choose an Author project or remember the specified project.",
+        help="choose or initialize a site project",
+        description="Choose, initialize, and remember a site project.",
     )
     add_project_dir_option(setup_parser)
 
@@ -184,13 +240,19 @@ def author_main(argv: list[str] | None = None) -> int:
     add_parser.add_argument("--item-title")
 
     args = parser.parse_args(argv)
-    command = args.command or "serve"
+    if args.gui and args.command is not None:
+        parser.error("--gui cannot be combined with a command")
+    command = args.command or ("serve" if args.gui else "menu")
+    if command == "menu" and not sys.stdin.isatty():
+        parser.print_help()
+        return 0
     try:
         project_root = select_author_project(
             project_dir=args.project_dir,
             setup=args.setup or (command == "setup" and args.project_dir is None),
             state_file=workspace_state_path(),
-            interactive=sys.stdin.isatty(),
+            interactive=sys.stdin.isatty() and command in {"menu", "serve", "setup"},
+            initialize_if_empty=command in {"menu", "serve", "setup"},
         )
     except (OSError, SourceError, ValueError) as exc:
         print(f"Author failed: {exc}", file=sys.stderr)
@@ -199,6 +261,8 @@ def author_main(argv: list[str] | None = None) -> int:
     if command == "setup":
         print(f"Using Author project: {project_root}")
         return 0
+    if command == "menu":
+        return run_cli_menu(project_root)
     if command == "clean":
         try:
             clean_generated_outputs(project_root)

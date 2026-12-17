@@ -4,7 +4,11 @@ import unittest
 from pathlib import Path
 
 from src.frontmatter import SourceError
-from src.workspaces import select_author_project
+from src.workspaces import (
+    APPLICATION_ROOT,
+    initialize_author_project,
+    select_author_project,
+)
 
 
 def make_project(root: Path) -> Path:
@@ -34,6 +38,61 @@ output = "build"
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_running_from_application_checkout_prefers_remembered_site(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            site = make_project(root / "blog")
+            state_file = root / "state.json"
+            select_author_project(project_dir=site, state_file=state_file)
+
+            selected = select_author_project(
+                state_file=state_file,
+                cwd=APPLICATION_ROOT,
+                interactive=False,
+            )
+
+            self.assertEqual(selected, site)
+
+    def test_initializes_empty_directory_as_separate_site_project(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "application"
+            for name in ("templates", "static", "authoring_static"):
+                (source / name).mkdir(parents=True)
+            (source / "templates/author.html.jinja").touch()
+            (source / "templates/index.html.jinja").touch()
+            target = root / "blog"
+            target.mkdir()
+
+            selected = initialize_author_project(target, application_root=source)
+
+            self.assertEqual(selected, target)
+            self.assertTrue((target / "content/posts").is_dir())
+            self.assertTrue((target / "content/media/vv").is_dir())
+            self.assertTrue((target / "templates/index.html.jinja").is_file())
+            self.assertEqual(
+                json.loads((target / "content/media/manifest.json").read_text())[
+                    "last_allocated_id"
+                ],
+                0,
+            )
+            self.assertFalse((target / ".git").exists())
+
+    def test_initializer_refuses_non_empty_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "application"
+            for name in ("templates", "static", "authoring_static"):
+                (source / name).mkdir(parents=True)
+            target = root / "blog"
+            target.mkdir()
+            preserved = target / "keep.txt"
+            preserved.write_text("untouched", encoding="utf-8")
+
+            with self.assertRaisesRegex(SourceError, "non-empty directory"):
+                initialize_author_project(target, application_root=source)
+            self.assertEqual(preserved.read_text(encoding="utf-8"), "untouched")
+
     def test_selected_project_is_persisted_and_can_be_reopened(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

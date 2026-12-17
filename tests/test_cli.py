@@ -19,6 +19,20 @@ from src.parser import parse_post
 
 
 class AddPostTests(unittest.TestCase):
+    def test_running_author_without_arguments_uses_cli_menu(self) -> None:
+        root = Path("/tmp/author-test-site")
+        with (
+            patch("src.cli.sys.stdin") as stdin,
+            patch("src.cli.select_author_project", return_value=root),
+            patch("src.cli.workspace_state_path"),
+            patch("src.cli.run_cli_menu", return_value=0) as run_menu,
+        ):
+            stdin.isatty.return_value = True
+            result = author_main([])
+
+        self.assertEqual(result, 0)
+        run_menu.assert_called_once_with(root)
+
     def test_clean_removes_configured_output_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -233,7 +247,9 @@ output = "build"
                 patch("src.cli.workspace_state_path", return_value=state_path),
                 patch("src.webapp.run_authoring_app") as run_app,
             ):
-                result = author_main(["--project-dir", str(root), "--port", "8766"])
+                result = author_main(
+                    ["--project-dir", str(root), "--port", "8766", "--gui"]
+                )
 
             self.assertEqual(result, 0)
             run_app.assert_called_once_with(root, port=8766)

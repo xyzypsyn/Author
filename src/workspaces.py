@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Callable
@@ -10,6 +11,7 @@ from .frontmatter import SourceError
 
 WORKSPACE_STATE_VERSION = 1
 MAX_RECENT_PROJECTS = 10
+APPLICATION_ROOT = Path(__file__).resolve().parents[1]
 
 
 def workspace_state_path() -> Path:
@@ -125,6 +127,92 @@ def validate_author_project(project_root: Path) -> Path:
     return root
 
 
+def initialize_author_project(
+    project_root: Path,
+    *,
+    application_root: Path = APPLICATION_ROOT,
+) -> Path:
+    target = project_root.expanduser()
+    if target.is_symlink():
+        raise SourceError(f"{target}: refusing to initialize a symbolic-link directory")
+    target = target.resolve()
+    source = application_root.resolve()
+    if target == source or target in source.parents or source in target.parents:
+        raise SourceError(
+            f"{target}: choose a site directory separate from the Author program directory"
+        )
+    if target.exists() and not target.is_dir():
+        raise SourceError(f"{target}: site project path is not a directory")
+    if target.is_dir() and any(target.iterdir()):
+        raise SourceError(
+            f"{target}: refusing to initialize a non-empty directory; "
+            "choose an empty directory or an existing Author project"
+        )
+
+    required_assets = ("templates", "static", "authoring_static")
+    missing_assets = [
+        name for name in required_assets if not (source / name).is_dir()
+    ]
+    if missing_assets:
+        raise SourceError(
+            f"{source}: cannot initialize a site; missing "
+            + ", ".join(missing_assets)
+            + " from the Author program"
+        )
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=f".{target.name}.author-", dir=target.parent))
+    try:
+        for name in required_assets:
+            shutil.copytree(source / name, stage / name)
+        (stage / "content/posts").mkdir(parents=True)
+        (stage / "content/media/vv").mkdir(parents=True)
+        (stage / "content/media/manifest.json").write_text(
+            '{"assets": [], "last_allocated_id": 0}\n',
+            encoding="utf-8",
+        )
+        (stage / "config.toml").write_text(
+            """[site]
+title = "My Journal"
+language = "en"
+timezone = "UTC"
+
+[paths]
+posts = "content/posts"
+media = "content/media/vv"
+media_manifest = "content/media/manifest.json"
+images = "content/media/images"
+audio = "content/media/audio"
+templates = "templates"
+static = "static"
+output = "build"
+
+[build]
+clean_output = true
+max_files = 20000
+""",
+            encoding="utf-8",
+        )
+        validate_author_project(stage)
+
+        target_existed = target.exists()
+        if target_existed:
+            target.rmdir()
+        try:
+            stage.rename(target)
+        except OSError:
+            if target_existed:
+                target.mkdir()
+            raise
+    except (OSError, SourceError) as exc:
+        if stage.exists():
+            shutil.rmtree(stage, ignore_errors=True)
+        if isinstance(exc, SourceError):
+            raise
+        raise SourceError(f"{target}: unable to initialize site project: {exc}") from exc
+    return target
+
+
 def _is_absolute_path(value: object) -> bool:
     return isinstance(value, str) and Path(value).is_absolute()
 
@@ -143,6 +231,7 @@ def select_author_project(
     state_file: Path | None = None,
     cwd: Path | None = None,
     interactive: bool = False,
+    initialize_if_empty: bool = False,
     input_fn: Callable[[str], str] = input,
 ) -> Path:
     if setup and project_dir is not None:
@@ -152,41 +241,59 @@ def select_author_project(
 
     state = load_workspace_state(state_file)
     if project_dir is not None:
-        selected = validate_author_project(project_dir)
+        selected = _validate_or_initialize(
+            project_dir,
+            initialize_if_empty=initialize_if_empty,
+        )
     elif setup:
-        selected = validate_author_project(
-            _prompt_for_project(state, input_fn=input_fn, cwd=cwd or Path.cwd())
+        selected = _validate_or_initialize(
+            _prompt_for_project(state, input_fn=input_fn, cwd=cwd or Path.cwd()),
+            initialize_if_empty=initialize_if_empty,
         )
     else:
         current = cwd or Path.cwd()
-        try:
-            selected = validate_author_project(current)
-        except SourceError:
-            last_project = state["last_project"]
-            if isinstance(last_project, str):
-                try:
-                    selected = validate_author_project(Path(last_project))
-                except SourceError:
-                    if not interactive:
-                        raise SourceError(
-                            "No current or remembered Author project is available. "
-                            "Run `author --setup` or pass `--project-dir`."
-                        )
-                    selected = validate_author_project(
-                        _prompt_for_project(state, input_fn=input_fn, cwd=current)
-                    )
-            elif interactive:
-                selected = validate_author_project(
-                    _prompt_for_project(state, input_fn=input_fn, cwd=current)
-                )
-            else:
+        candidates = []
+        if current.resolve() != APPLICATION_ROOT:
+            candidates.append(current)
+        last_project = state["last_project"]
+        if (
+            isinstance(last_project, str)
+            and Path(last_project).resolve() != APPLICATION_ROOT
+        ):
+            candidates.append(Path(last_project))
+        selected = None
+        for candidate in candidates:
+            try:
+                selected = validate_author_project(candidate)
+                break
+            except SourceError:
+                continue
+        if selected is None:
+            if not interactive:
                 raise SourceError(
-                    "No current or remembered Author project is available. "
+                    "No current or remembered site project is available. "
                     "Run `author --setup` or pass `--project-dir`."
                 )
+            selected = _validate_or_initialize(
+                _prompt_for_project(state, input_fn=input_fn, cwd=current),
+                initialize_if_empty=initialize_if_empty,
+            )
 
     remember_workspace(selected, state_file)
     return selected
+
+
+def _validate_or_initialize(
+    project_root: Path,
+    *,
+    initialize_if_empty: bool,
+) -> Path:
+    try:
+        return validate_author_project(project_root)
+    except SourceError:
+        if not initialize_if_empty:
+            raise
+        return initialize_author_project(project_root)
 
 
 def _prompt_for_project(

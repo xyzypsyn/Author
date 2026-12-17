@@ -1,0 +1,90 @@
+(() => {
+  const form = document.querySelector("#settings-form");
+  const pagesEnabled = document.querySelector("#pages-enabled");
+  const pagesProject = document.querySelector("#pages-project");
+  const pagesBranch = document.querySelector("#pages-branch");
+  const message = document.querySelector("#settings-message");
+  const refreshButton = document.querySelector("#refresh-pages-projects");
+
+  function updateDeploymentFields() {
+    pagesProject.required = pagesEnabled.checked;
+    pagesBranch.required = pagesEnabled.checked;
+  }
+
+  pagesEnabled.addEventListener("change", updateDeploymentFields);
+  pagesProject.addEventListener("change", () => {
+    const option = pagesProject.selectedOptions[0];
+    if (option?.dataset.productionBranch) {
+      pagesBranch.value = option.dataset.productionBranch;
+    }
+  });
+  updateDeploymentFields();
+
+  refreshButton.addEventListener("click", async () => {
+    const data = new FormData();
+    data.append("csrf_token", form.elements.csrf_token.value);
+    refreshButton.disabled = true;
+    message.textContent = "Loading projects from Wrangler…";
+    try {
+      const response = await fetch("/api/settings/pages-projects", {
+        method: "POST",
+        body: data,
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to load Pages projects.");
+      }
+
+      const current = pagesProject.value || pagesProject.dataset.currentProject;
+      pagesProject.replaceChildren();
+      if (!result.projects.length) {
+        pagesProject.add(new Option("No Pages projects found", ""));
+      }
+      result.projects.forEach((project) => {
+        const option = new Option(project.name, project.name);
+        option.dataset.productionBranch = project.production_branch || "";
+        pagesProject.add(option);
+      });
+      if (current && result.projects.some((project) => project.name === current)) {
+        pagesProject.value = current;
+      } else if (result.projects.length) {
+        pagesProject.selectedIndex = 0;
+        const selected = pagesProject.selectedOptions[0];
+        if (selected.dataset.productionBranch) {
+          pagesBranch.value = selected.dataset.productionBranch;
+        }
+      }
+      message.textContent = `${result.projects.length} Pages project(s) loaded.`;
+    } catch (error) {
+      message.textContent = error.message || "Unable to load Pages projects.";
+    } finally {
+      refreshButton.disabled = false;
+    }
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    updateDeploymentFields();
+    if (!form.reportValidity()) return;
+
+    const saveButton = form.querySelector('button[type="submit"]');
+    saveButton.disabled = true;
+    message.textContent = "Saving settings…";
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        body: new FormData(form),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to save settings.");
+      }
+      message.textContent =
+        "Settings saved to this site's config.toml. Changes apply to the next build or deployment.";
+    } catch (error) {
+      message.textContent = error.message || "Unable to save settings.";
+    } finally {
+      saveButton.disabled = false;
+    }
+  });
+})();

@@ -31,11 +31,12 @@ from .authoring import (
 )
 from .builder import build
 from .config import load_config
-from .deployment import deploy_pages
+from .deployment import deploy_pages, list_pages_projects
 from .frontmatter import SourceError
 from .image_import import normalize_image
 from .limits import MAX_DEPLOYED_FILE_BYTES
 from .parser import parse_post
+from .site_settings import project_settings, save_project_settings
 from .youtube import extract_youtube_video_id
 
 
@@ -60,18 +61,22 @@ def create_app(project_root: Path) -> Flask:
     preview_dir = project_root / ".author-preview"
     project_config = load_config(project_root)
     site_title = project_config.get("site", {}).get("title", "Journal")
-    deploy_config = project_config.get("deploy")
-    pages_deploy_configured = (
-        isinstance(deploy_config, dict)
-        and deploy_config.get("provider") == "cloudflare_pages"
-        and isinstance(deploy_config.get("project_name"), str)
-        and bool(deploy_config.get("project_name", "").strip())
-        and isinstance(deploy_config.get("branch"), str)
-        and bool(deploy_config.get("branch", "").strip())
-    )
     posts_dir = project_root / project_config.get("paths", {}).get(
         "posts", "content/posts"
     )
+
+    def author_deployment_context() -> dict[str, object]:
+        settings = project_settings(project_root)
+        configured = (
+            settings["pages_enabled"]
+            and bool(settings["project_name"])
+            and bool(settings["branch"])
+        )
+        return {
+            "pages_deploy_configured": configured,
+            "pages_project_name": settings["project_name"],
+            "pages_branch": settings["branch"],
+        }
 
     @app.errorhandler(HTTPException)
     def handle_http_error(error: HTTPException):
@@ -102,15 +107,7 @@ def create_app(project_root: Path) -> Flask:
             editing=False,
             edit_slug="",
             initial_post=None,
-            pages_deploy_configured=pages_deploy_configured,
-            pages_project_name=(
-                deploy_config.get("project_name", "")
-                if pages_deploy_configured
-                else ""
-            ),
-            pages_branch=(
-                deploy_config.get("branch", "") if pages_deploy_configured else ""
-            ),
+            **author_deployment_context(),
         )
 
     @app.get("/edit/<slug>")
@@ -128,16 +125,58 @@ def create_app(project_root: Path) -> Flask:
             editing=True,
             edit_slug=slug,
             initial_post=initial_post,
-            pages_deploy_configured=pages_deploy_configured,
-            pages_project_name=(
-                deploy_config.get("project_name", "")
-                if pages_deploy_configured
-                else ""
-            ),
-            pages_branch=(
-                deploy_config.get("branch", "") if pages_deploy_configured else ""
-            ),
+            **author_deployment_context(),
         )
+
+    @app.get("/settings")
+    def settings_page():
+        token = session.setdefault("csrf_token", secrets.token_urlsafe(32))
+        try:
+            settings = project_settings(project_root)
+        except SourceError as exc:
+            return render_template("author_error.html.jinja", message=str(exc)), 422
+        return render_template(
+            "settings.html.jinja",
+            csrf_token=token,
+            project_root=project_root,
+            settings=settings,
+        )
+
+    @app.post("/api/settings/pages-projects")
+    def refresh_pages_projects():
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.host:
+            abort(403)
+        expected_token = session.get("csrf_token", "")
+        supplied_token = request.form.get("csrf_token", "")
+        if not expected_token or not hmac.compare_digest(expected_token, supplied_token):
+            abort(403)
+        try:
+            projects = list_pages_projects(project_root)
+        except SourceError as exc:
+            return jsonify(error=str(exc)), 400
+        return jsonify(projects=projects)
+
+    @app.put("/api/settings")
+    def save_settings():
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.host:
+            abort(403)
+        expected_token = session.get("csrf_token", "")
+        supplied_token = request.form.get("csrf_token", "")
+        if not expected_token or not hmac.compare_digest(expected_token, supplied_token):
+            abort(403)
+        try:
+            settings = save_project_settings(
+                project_root,
+                output=request.form.get("output", ""),
+                pages_enabled=request.form.get("pages_enabled") == "on",
+                project_name=request.form.get("project_name", ""),
+                branch=request.form.get("branch", ""),
+            )
+        except (SourceError, OSError, ValueError) as exc:
+            return jsonify(error=str(exc)), 400
+        return jsonify(saved=True, settings=settings)
 
     @app.get("/history/<slug>")
     def post_history_page(slug: str):

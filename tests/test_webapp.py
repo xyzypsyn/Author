@@ -72,6 +72,10 @@ branch = "main"
             media_page = client.get("/media")
             self.assertEqual(media_page.status_code, 200)
             self.assertIn(b"Media files, manifest ownership", media_page.data)
+            settings_page = client.get("/settings")
+            self.assertEqual(settings_page.status_code, 200)
+            self.assertIn(b"Output directory", settings_page.data)
+            self.assertIn(b"Load Pages projects from Wrangler", settings_page.data)
             css_response = client.get("/authoring-static/author.css")
             self.assertEqual(css_response.status_code, 200)
             css_response.close()
@@ -79,9 +83,29 @@ branch = "main"
             self.assertEqual(js_response.status_code, 200)
             self.assertIn(b"from this upload", js_response.data)
             js_response.close()
+            settings_script = client.get("/authoring-static/settings.js")
+            self.assertEqual(settings_script.status_code, 200)
+            self.assertIn(b"/api/settings/pages-projects", settings_script.data)
+            settings_script.close()
 
             with client.session_transaction() as session:
                 csrf_token = session["csrf_token"]
+
+            with patch(
+                "src.webapp.list_pages_projects",
+                return_value=[
+                    {"name": "test-journal", "production_branch": "main"}
+                ],
+            ):
+                projects_response = client.post(
+                    "/api/settings/pages-projects",
+                    data={"csrf_token": csrf_token},
+                )
+            self.assertEqual(projects_response.status_code, 200)
+            self.assertEqual(
+                projects_response.json["projects"],
+                [{"name": "test-journal", "production_branch": "main"}],
+            )
 
             unauthorized_deploy = client.post("/api/deploy")
             self.assertEqual(unauthorized_deploy.status_code, 403)
@@ -294,6 +318,22 @@ branch = "main"
             self.assertEqual(posts_page.status_code, 200)
             self.assertIn(b"Working draft", posts_page.data)
             self.assertNotIn(b"Unlisted test clip", posts_page.data)
+
+            settings_response = client.put(
+                "/api/settings",
+                data={
+                    "csrf_token": csrf_token,
+                    "output": "release",
+                    "pages_enabled": "on",
+                    "project_name": "test-journal",
+                    "branch": "main",
+                },
+            )
+            self.assertEqual(settings_response.status_code, 200)
+            self.assertEqual(settings_response.json["settings"]["output"], "release")
+            refreshed_author_page = client.get("/")
+            self.assertIn(b"test-journal", refreshed_author_page.data)
+            self.assertIn(b"Deploy to Cloudflare Pages", refreshed_author_page.data)
 
 
 if __name__ == "__main__":

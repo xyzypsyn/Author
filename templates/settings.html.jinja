@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Settings — Author</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='author.css') }}">
+    <script src="{{ url_for('static', filename='settings.js') }}" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Settings</h1>
+      <p>Persistent settings for this Author site project.</p>
+      <nav class="app-nav" aria-label="Author pages">
+        <a href="/">New post</a>
+        <a href="/posts">Browse existing posts</a>
+        <a href="/media">Media audit</a>
+        <a href="/settings" aria-current="page">Settings</a>
+      </nav>
+      <p class="project-location">Project: <code>{{ project_root }}</code></p>
+    </header>
+    <main>
+      <form id="settings-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <fieldset>
+          <legend>Build output</legend>
+          <label for="output-directory">Output directory</label>
+          <input
+            id="output-directory"
+            name="output"
+            value="{{ settings.output }}"
+            required
+            autocomplete="off"
+          >
+          <p>Relative paths are resolved from this project directory.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Cloudflare Pages</legend>
+          <label>
+            <input
+              id="pages-enabled"
+              name="pages_enabled"
+              type="checkbox"
+              {% if settings.pages_enabled %}checked{% endif %}
+            >
+            Enable the explicit Deploy button in Author
+          </label>
+          <p>Wrangler must be installed and logged in on this computer.</p>
+          <button id="refresh-pages-projects" type="button">Load Pages projects from Wrangler</button>
+          <label for="pages-project">Pages project</label>
+          <select
+            id="pages-project"
+            name="project_name"
+            data-current-project="{{ settings.project_name }}"
+          >
+            {% if settings.project_name %}
+            <option value="{{ settings.project_name }}" selected>{{ settings.project_name }}</option>
+            {% else %}
+            <option value="">Choose a project after loading the list</option>
+            {% endif %}
+          </select>
+          <label for="pages-branch">Production branch</label>
+          <input
+            id="pages-branch"
+            name="branch"
+            value="{{ settings.branch }}"
+            autocomplete="off"
+          >
+        </fieldset>
+        <button class="primary" type="submit">Save settings</button>
+        <p id="settings-message" role="status" aria-live="polite"></p>
+      </form>
+    </main>
+  </body>
+</html>

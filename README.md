@@ -104,11 +104,15 @@ exceed 26,214,400 bytes (25 MiB); the build rejects an oversized output file.
 
 ## Author app
 
-Start the browser-based Author app from the site project directory with:
+Start the terminal menu from the site project directory with:
 
 ```bash
 .venv/bin/author
 ```
+
+Choose the browser editor from the menu, or open it directly with
+`.venv/bin/author --gui` (`-g`). Use **Settings** in the browser to configure the
+build output and optional Wrangler deployment.
 
 For the full step-by-step workflow and media limits, see
 [QUICKSTART.md](QUICKSTART.md).
@@ -116,14 +120,15 @@ For a separate local blog project, updates, backups, and deployment notes, see
 [USER_GUIDE.md](USER_GUIDE.md).
 For planned usability and packaging work, see [ROADMAP.md](ROADMAP.md).
 
-The installed `author` command also accepts `--project-dir /path/to/project`;
-the target must have an Author-compatible project structure.
-It opens at `http://127.0.0.1:8765/` and listens only on the local computer.
-When launched outside a project, Author opens a terminal project selector if
-needed. Use `author --setup` to choose or reopen a recent project later.
-Workspace paths are persisted in
+Run `author` for the terminal menu, or `author --gui` / `author -g` to open the
+browser app directly. `--project-dir /path/to/site` selects a project and can
+initialize a new or empty directory when starting the menu or GUI. The browser
+listens only on the local computer at `http://127.0.0.1:8765/`. Author
+remembers the last selected project and offers `author --setup` to choose or
+initialize another. Workspace paths are persisted in
 `$XDG_CONFIG_HOME/author/state.json` (normally `~/.config/author/state.json`);
-post content stays in the project files.
+post content stays in the project files. Use the browser Settings page to
+configure the output directory and Wrangler Pages target.
 The form supports optional post/item titles, UTC timestamps, rich-text paste,
 ordered text/gallery/audio/document/YouTube items, multiple images per
 gallery, and a local preview that includes drafts. Plain-text
@@ -147,8 +152,8 @@ build.
 YouTube links are embedded using `youtube-nocookie.com`; video upload and
 visibility are managed separately in YouTube.
 
-The authoring app installs with the project dependencies above; it requires
-Flask, Pillow, and pillow-heif in addition to the generator libraries.
+The authoring app installs with the project dependencies above; it uses Flask,
+Pillow, pillow-heif, and tomlkit in addition to the generator libraries.
 
 ## Authoring API
 

@@ -45,32 +45,61 @@ If you already cloned the repository, use its existing directory instead of
 cloning again. If Python 3.12 is not installed but `python3 --version` reports
 3.12 or newer, use `python3` in the virtual-environment command.
 
+To make `author` available from any terminal directory without activating that
+virtual environment, install the checkout with pipx:
+
+```bash
+sudo apt install pipx
+pipx ensurepath
+pipx install --editable "$HOME/apps/f21-author"
+```
+
+Open a new terminal if requested by `pipx ensurepath`. The editable install
+uses the source checkout, so program updates arrive through `git pull`.
+
 ## Create the separate blog project
 
-Author needs a project folder containing `config.toml`, post and media
-directories, the media manifest, site templates and static files, and
-Author's browser assets. The repository clone already has these files. Copy
-them into a new, empty site directory; do not copy `.git` or `.venv`:
+Give Author a new or empty directory and it creates the site structure there.
+It copies the templates and static assets, creates an empty posts/media area,
+and does not copy the program's `.git` directory or posts:
 
 ```bash
 mkdir -p "$HOME/blogs/f21p"
-cp -a config.toml content templates static authoring_static "$HOME/blogs/f21p/"
+"$HOME/apps/f21-author/.venv/bin/author" --project-dir "$HOME/blogs/f21p"
 ```
 
-The `content` copy includes the posts and media present in the repository at
-the time of copying. The blog folder is separate local data, not a second Git
-clone. Author can also use any existing compatible project folder by passing
-its path with `--project-dir`.
+Author refuses to initialize a non-empty incompatible directory. Existing
+Author projects can be opened by passing their path with `--project-dir`.
+Selected projects are remembered in the user's XDG configuration directory;
+only project paths are stored there.
 
-Start the browser app:
+Typing `author` opens a terminal menu by default. Choose **Open browser
+editor**, or start the GUI directly with `author --gui` / `author -g`:
 
 ```bash
-"$HOME/apps/f21-author/.venv/bin/author" --project-dir "$HOME/blogs/f21p"
+"$HOME/apps/f21-author/.venv/bin/author" --project-dir "$HOME/blogs/f21p" --gui
 ```
 
 It opens <http://127.0.0.1:8765/> and listens only on the local computer. Keep
 the terminal running while you use the app; press **Ctrl+C** in that terminal
 to stop it. To use another port, add `--port 8766`.
+
+If you launch `author` while your current directory is the program checkout, it
+prefers the last remembered site rather than treating the source checkout as
+your blog. Use `author --setup` to choose or initialize another site.
+
+## Persistent browser settings
+
+Open **Settings** from the Author navigation. The page shows the current site
+directory, lets you choose the generated output directory, and can enable
+Cloudflare Pages deployment. Choose **Load Pages projects from Wrangler** to
+populate the project selector and production branch from your Wrangler
+account. Saving writes these site-specific settings to the site's
+`config.toml`; Cloudflare credentials are not stored there.
+
+Wrangler must be installed and logged in for project listing and deployment.
+The settings page only lists project names and branches. The separate Deploy
+button remains explicit and confirms before uploading.
 
 ## Create and edit posts
 
@@ -223,6 +252,9 @@ refresh the environment from the program checkout:
 cd "$HOME/apps/f21-author"
 .venv/bin/python -m pip install -e .
 ```
+
+For a pipx installation, refresh dependencies after a release changes them with
+`pipx reinstall local-static-site-generator`.
 
 Templates and static assets are stored in the blog project and are not
 automatically replaced by a program update. Review and copy any updated

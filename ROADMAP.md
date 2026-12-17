@@ -30,18 +30,20 @@ stale-edit detection, structured CLI export/edit/create workflows, and a
 non-destructive media audit. Saving in the browser builds the published site
 and refreshes the local preview. The explicit Wrangler deployment flow is
 available through the browser and CLI when `[deploy]` is configured and
-Wrangler is authenticated. The app does not yet create new project folders or
-include a desktop launcher.
+Wrangler is authenticated. The terminal menu is the default when `author`
+runs without a command; `author --gui` opens the browser. New, empty site
+folders can be initialized from the program checkout, and the browser Settings
+page saves the output path and Wrangler Pages target into the project's
+`config.toml`. The app does not include a desktop launcher.
 
-## Priority 1: Project setup and persistence
+## Priority 1: Finish project setup and persistence
 
-Complete project setup and make the folder choice reusable before packaging:
+The terminal can initialize a new empty site folder, select an existing one,
+and remember recent paths. Remaining work:
 
-1. Add a first-run option to create a new site project as well as open an
-   existing compatible one. Validate before writing.
-2. Keep the recent-project selector re-accessible from the browser app, not
-   only `author --setup`.
-3. Keep site configuration in the project's `config.toml`; keep app-level
+1. Make the recent-project selector re-accessible from the browser app, not
+   only the terminal menu and `author --setup`.
+2. Keep site configuration in the project's `config.toml`; keep app-level
    preferences separately under the user's XDG configuration directory.
    The current working tree uses a versioned `state.json` for recent paths.
 
@@ -65,7 +67,8 @@ multi-page interface with:
   and structured CLI records now support this workflow.
 - **Media:** extend the current audit into file previews and manifest ownership
   management.
-- **Settings/help:** explain site configuration, preview, and deployment.
+- **Settings/help:** the browser Settings page now manages output and Pages
+  deployment settings; continue explaining the full workflow.
 
 Editing preserves the text-file source of truth and updates post files and
 the media manifest safely. Successful edits retain a restorable post/manifest

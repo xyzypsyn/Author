@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from src.builder import build
-from src.deployment import deploy_pages
+from src.deployment import deploy_pages, list_pages_projects
 from src.frontmatter import SourceError
 
 
@@ -102,6 +102,39 @@ branch = "main"
             with patch("src.deployment.shutil.which", return_value=None):
                 with self.assertRaisesRegex(SourceError, "Wrangler CLI was not found"):
                     deploy_pages(root)
+
+    def test_lists_wrangler_pages_projects_for_settings_picker(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_project(root)
+            listed = subprocess.CompletedProcess(
+                args=["wrangler"],
+                returncode=0,
+                stdout=json.dumps(
+                    [
+                        {"name": "zeta", "production_branch": "main"},
+                        {"name": "alpha", "production_branch": "production"},
+                    ]
+                ),
+                stderr="",
+            )
+            with (
+                patch("src.deployment.shutil.which", return_value="/usr/bin/wrangler"),
+                patch("src.deployment.subprocess.run", return_value=listed) as run,
+            ):
+                projects = list_pages_projects(root)
+
+            self.assertEqual(
+                projects,
+                [
+                    {"name": "alpha", "production_branch": "production"},
+                    {"name": "zeta", "production_branch": "main"},
+                ],
+            )
+            self.assertEqual(
+                run.call_args.args[0],
+                ["/usr/bin/wrangler", "pages", "project", "list", "--json"],
+            )
 
     def test_requires_cloudflare_pages_configuration(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
