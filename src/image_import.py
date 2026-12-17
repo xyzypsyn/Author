@@ -31,8 +31,8 @@ IMAGE_EXTENSIONS_BY_FORMAT = {
     ".heic": {"HEIF"},
     ".heif": {"HEIF"},
     ".mpo": {"MPO"},
-    ".jpeg": {"JPEG"},
-    ".jpg": {"JPEG"},
+    ".jpeg": {"JPEG", "MPO"},
+    ".jpg": {"JPEG", "MPO"},
     ".png": {"PNG"},
     ".tif": {"TIFF"},
     ".tiff": {"TIFF"},
@@ -80,8 +80,10 @@ def normalize_image(source: Path, destination_dir: Path) -> Path:
                     f"but the {extension} extension requires {expected_formats}"
                 )
 
+            is_mpo = image_format == "MPO"
             if (
                 extension in IMAGE_EXTENSIONS
+                and not is_mpo
                 and source.stat().st_size <= MAX_DEPLOYED_FILE_BYTES
             ):
                 return source
@@ -89,12 +91,13 @@ def normalize_image(source: Path, destination_dir: Path) -> Path:
             with Image.open(source) as image:
                 if (
                     getattr(image, "n_frames", 1) > 1
+                    and not is_mpo
                     and extension not in PRIMARY_IMAGE_EXTENSIONS
                 ):
                     raise SourceError(
                         f"{source}: multi-frame images are not supported for conversion"
                     )
-                if extension in PRIMARY_IMAGE_EXTENSIONS:
+                if is_mpo or extension in PRIMARY_IMAGE_EXTENSIONS:
                     image.seek(0)
                 converted = ImageOps.exif_transpose(image).copy()
     except SourceError:
