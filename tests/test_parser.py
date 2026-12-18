@@ -234,15 +234,15 @@ items:
             with self.assertRaises(SourceError):
                 parse_post(source)
 
-    def test_structured_media_id_cannot_exceed_site_limit(self) -> None:
+    def test_structured_media_id_is_independent_of_deployment_file_limit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             source = self.write_post(
                 Path(temporary),
-                "over-limit.txt",
+                "higher-media-id.txt",
                 """---
-title: Over-limit media
+title: Higher media ID
 date: 2026-12-16
-slug: over-limit
+slug: higher-media-id
 items:
   - type: audio
     title: Recording
@@ -251,8 +251,9 @@ items:
 """,
             )
 
-            with self.assertRaises(SourceError):
-                parse_post(source)
+            post = parse_post(source)
+
+            self.assertEqual(post.subitems[0].filename, "20001.mp3")
 
     def test_untitled_post_and_items_use_timestamp_and_legacy_date_defaults_to_utc(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

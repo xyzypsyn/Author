@@ -23,9 +23,7 @@
   pagesEnabled.addEventListener("change", updateDeploymentFields);
   pagesProject.addEventListener("change", () => {
     const option = pagesProject.selectedOptions[0];
-    if (option?.dataset.productionBranch) {
-      pagesBranch.value = option.dataset.productionBranch;
-    }
+    pagesBranch.value = option?.dataset.productionBranch || "";
   });
   updateDeploymentFields();
 
@@ -48,6 +46,11 @@
       pagesProject.replaceChildren();
       if (!result.projects.length) {
         pagesProject.add(new Option("No Pages projects found", ""));
+        setMessage(
+          "error",
+          "No Pages projects were returned for the logged-in account. Check `wrangler whoami` and project access.",
+        );
+        return;
       }
       result.projects.forEach((project) => {
         const option = new Option(project.name, project.name);
@@ -59,13 +62,15 @@
       } else if (result.projects.length) {
         pagesProject.selectedIndex = 0;
         const selected = pagesProject.selectedOptions[0];
-        if (selected.dataset.productionBranch) {
-          pagesBranch.value = selected.dataset.productionBranch;
-        }
+        pagesBranch.value = selected.dataset.productionBranch || "";
       }
       setMessage("success", `${result.projects.length} Pages project(s) loaded.`);
     } catch (error) {
-      setMessage("error", error.message || "Unable to load Pages projects.");
+      const detail = error.message || "Unable to load Pages projects.";
+      setMessage(
+        "error",
+        `${detail} Check login with \`wrangler whoami\` and listing with \`wrangler pages project list --json\`.`,
+      );
     } finally {
       refreshButton.disabled = false;
     }

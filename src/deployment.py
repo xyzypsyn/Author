@@ -133,8 +133,17 @@ def list_pages_projects(project_root: Path) -> list[dict[str, str]]:
     for item in value:
         if not isinstance(item, dict):
             continue
-        name = item.get("name", item.get("project_name"))
-        branch = item.get("production_branch", item.get("productionBranch", ""))
+        name = item.get(
+            "name",
+            item.get("project_name", item.get("Project Name")),
+        )
+        branch = item.get(
+            "production_branch",
+            item.get(
+                "productionBranch",
+                item.get("Production Branch", ""),
+            ),
+        )
         if isinstance(name, str) and name:
             projects[name] = {
                 "name": name,

@@ -329,6 +329,13 @@ button:focus-visible,
   pointer-events: none;
 }
 
+.lightbox-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: auto;
+}
+
 .lightbox-counter,
 .lightbox-close,
 .lightbox-nav {
@@ -358,6 +365,32 @@ button:focus-visible,
   background: rgb(0 0 0 / 78%);
 }
 
+.lightbox-open-original {
+  display: grid;
+  width: 2.6rem;
+  height: 2.6rem;
+  place-items: center;
+  border: 2px solid rgb(255 255 255 / 92%);
+  border-radius: 50%;
+  background: #c62828;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 50%);
+  color: white;
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  pointer-events: auto;
+}
+
+.lightbox-open-original:hover {
+  background: #e53935;
+}
+
+.lightbox-open-original:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 3px;
+}
+
 .lightbox-close {
   font-size: 1.5rem;
   pointer-events: auto;
@@ -371,11 +404,11 @@ button:focus-visible,
 }
 
 .lightbox-prev {
-  left: 0.75rem;
+  left: clamp(3rem, 22vw, 22rem);
 }
 
 .lightbox-next {
-  right: 0.75rem;
+  right: clamp(3rem, 22vw, 22rem);
 }
 
 .lightbox-nav[hidden],

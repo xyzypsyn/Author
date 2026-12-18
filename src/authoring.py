@@ -12,7 +12,7 @@ import yaml
 
 from .config import load_config
 from .frontmatter import SourceError, parse_timestamp, split_source
-from .limits import MAX_DEPLOYED_FILE_BYTES
+from .limits import MAX_DEPLOYED_FILE_BYTES, MAX_MEDIA_ID
 from .media import load_manifest
 from .parser import (
     DOCUMENT_EXTENSIONS,
@@ -125,8 +125,10 @@ def _allocate_media(
             )
 
         last_id += 1
-        if last_id > 20_000:
-            raise SourceError("media ID limit reached (00001 through 20000)")
+        if last_id > MAX_MEDIA_ID:
+            raise SourceError(
+                f"media ID limit reached (00001 through {MAX_MEDIA_ID:05d})"
+            )
         filename = f"{last_id:05d}{source.suffix.lower()}"
         if MEDIA_FILENAME_PATTERN.fullmatch(filename) is None:
             raise SourceError(f"{source}: media filenames must use the format 00001.ext")

@@ -14,6 +14,7 @@ from .frontmatter import (
     require_text,
     split_source,
 )
+from .limits import MAX_MEDIA_ID
 from .model import ImageReference, MediaReference, Post, Subitem
 from .youtube import extract_youtube_video_id
 
@@ -209,8 +210,10 @@ def _validate_media_filename(value: object, source: Path, kind: str) -> str:
             f"{source}: media filenames must use the format 00001.ext"
         )
     asset_number = int(value.split(".", 1)[0])
-    if not 1 <= asset_number <= 20_000:
-        raise SourceError(f"{source}: media IDs must be between 00001 and 20000")
+    if not 1 <= asset_number <= MAX_MEDIA_ID:
+        raise SourceError(
+            f"{source}: media IDs must be between 00001 and {MAX_MEDIA_ID:05d}"
+        )
 
     extension = Path(value).suffix.lower()
     if kind == "image" and extension not in IMAGE_EXTENSIONS:

@@ -113,6 +113,11 @@
           </label>
           <p>Wrangler must be installed and logged in on this computer.</p>
           <button id="refresh-pages-projects" type="button">Load Pages projects from Wrangler</button>
+          <p class="hint">
+            If loading fails, run <code>wrangler whoami</code> and
+            <code>wrangler pages project list --json</code> in the terminal
+            used to launch Author. Run <code>wrangler login</code> if needed.
+          </p>
           <label for="pages-project">Pages project</label>
           <select
             id="pages-project"
@@ -132,6 +137,7 @@
             value="{{ settings.branch }}"
             autocomplete="off"
           >
+          <p class="hint">Use the production branch configured for this Pages project, commonly <code>main</code>. If Wrangler leaves this blank, enter the exact branch from the Cloudflare Pages project settings.</p>
         </fieldset>
         <button class="primary" type="submit">Save settings</button>
         <p id="settings-message" class="status-banner" role="status" aria-live="polite"></p>

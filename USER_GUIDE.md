@@ -111,7 +111,15 @@ account. Saving writes these site-specific settings to the site's
 
 Wrangler must be installed and logged in for project listing and deployment.
 The settings page only lists project names and branches. The separate Deploy
-button remains explicit and confirms before uploading.
+button remains explicit and confirms before uploading. If the list is empty or
+fails, run `wrangler whoami` and `wrangler pages project list --json` in the
+terminal used to launch Author. Run `wrangler login` if `whoami` reports that
+Wrangler is not authenticated. If Wrangler works in your terminal but not in
+Author, launch Author from that terminal so it inherits the same `PATH`.
+Production branch means the branch selected for production in the Pages
+project settings (commonly `main`). Wrangler may only return project names; if
+the branch field is blank, enter the exact production branch from those
+settings.
 
 ## Create and edit posts
 
@@ -246,8 +254,10 @@ Deployment errors from Wrangler are shown in the browser or terminal. The
 button requires Wrangler to be installed in `PATH` and already authenticated.
 See Cloudflare's [Direct Upload guide](https://developers.cloudflare.com/pages/get-started/direct-upload/)
 and [Pages limits](https://developers.cloudflare.com/pages/platform/limits/).
-The Free plan permits 20,000 files per site and each file is limited to 25 MiB;
-Author enforces those same limits by default.
+The Free plan permits 20,000 deployed files per site and each file is limited
+to 25 MiB; Author enforces those same limits by default. Media IDs are separate
+from that count: they can range from `00001` to `99999`, and remain unreused
+after deletion. A high ID does not add files to the deployment.
 
 ### Alternative: dashboard upload
 

@@ -117,13 +117,14 @@ tool. Audio is MP3; documents are TXT, PDF, or HTML.
 
 The manifest is the registry for the authoring API and local app. It also
 stores `last_allocated_id`, a high-water mark that prevents reuse after assets
-are removed. The authoring API imports files into `vv/`, writes matching
-manifest records, and creates the post record with rollback if a write fails.
-It accepts Markdown or sanitized clipboard HTML for text, and multiple file
-paths for gallery entries. The generator verifies uniqueness, file existence,
-item type, and owning-post slug. IDs are restricted to `00001` through `20000`.
-It copies only media referenced by published posts, so unreferenced source
-files do not consume deployed file slots.
+are removed. Media IDs range from `00001` through `99999`, independently of
+the deployed file-count limit. The authoring API imports files into `vv/`,
+writes matching manifest records, and creates the post record with rollback if
+a write fails. It accepts Markdown or sanitized clipboard HTML for text, and
+multiple file paths for gallery entries. The generator verifies uniqueness,
+file existence, item type, and owning-post slug. It copies only media
+referenced by published posts, so unreferenced source files do not consume
+deployed file slots.
 Every file directly under `content/media/vv/` must have a manifest entry, and
 every manifest entry must point to an existing file.
 

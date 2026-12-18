@@ -45,6 +45,7 @@
   const image = dialog.querySelector(".lightbox-image");
   const counter = dialog.querySelector(".lightbox-counter");
   const closeButton = dialog.querySelector(".lightbox-close");
+  const originalLink = dialog.querySelector(".lightbox-open-original");
   const previousButton = dialog.querySelector(".lightbox-prev");
   const nextButton = dialog.querySelector(".lightbox-next");
   let gallery = [];
@@ -58,6 +59,7 @@
     const originalSource = selected.currentSrc || selected.src;
     image.src = originalSource;
     image.alt = selected.alt;
+    originalLink.href = originalSource;
     counter.textContent = `${currentIndex + 1} / ${gallery.length}`;
     const multiple = gallery.length > 1;
     counter.hidden = !multiple;

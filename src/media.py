@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from .frontmatter import SourceError
+from .limits import MAX_MEDIA_ID
 from .parser import DOCUMENT_EXTENSIONS, IMAGE_EXTENSIONS, MEDIA_FILENAME_PATTERN
 
 
@@ -24,10 +25,10 @@ def load_manifest(path: Path) -> dict[str, dict[str, str]]:
     if has_last_allocated_id and (
         not isinstance(last_allocated_id, int)
         or isinstance(last_allocated_id, bool)
-        or not 0 <= last_allocated_id <= 20_000
+        or not 0 <= last_allocated_id <= MAX_MEDIA_ID
     ):
         raise SourceError(
-            f"{path}: 'last_allocated_id' must be an integer from 0 to 20000"
+            f"{path}: 'last_allocated_id' must be an integer from 0 to {MAX_MEDIA_ID}"
         )
 
     assets: dict[str, dict[str, str]] = {}
@@ -45,8 +46,10 @@ def load_manifest(path: Path) -> dict[str, dict[str, str]]:
         if filename in assets:
             raise SourceError(f"{path}: duplicate asset filename '{filename}'")
         asset_id = filename.split(".", 1)[0]
-        if not 1 <= int(asset_id) <= 20_000:
-            raise SourceError(f"{path}: media IDs must be between 00001 and 20000")
+        if not 1 <= int(asset_id) <= MAX_MEDIA_ID:
+            raise SourceError(
+                f"{path}: media IDs must be between 00001 and {MAX_MEDIA_ID:05d}"
+            )
         if has_last_allocated_id and int(asset_id) > last_allocated_id:
             raise SourceError(
                 f"{path}: 'last_allocated_id' must be at least {asset_id}"

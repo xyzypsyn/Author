@@ -112,8 +112,9 @@ branch = "main"
                 returncode=0,
                 stdout=json.dumps(
                     [
-                        {"name": "zeta", "production_branch": "main"},
-                        {"name": "alpha", "production_branch": "production"},
+                        {"Project Name": "zeta", "Git Provider": "github"},
+                        {"Project Name": "alpha", "Git Provider": "github"},
+                        {"name": "legacy", "production_branch": "production"},
                     ]
                 ),
                 stderr="",
@@ -127,7 +128,8 @@ branch = "main"
             self.assertEqual(
                 projects,
                 [
-                    {"name": "alpha", "production_branch": "production"},
+                    {"name": "alpha", "production_branch": ""},
+                    {"name": "legacy", "production_branch": "production"},
                     {"name": "zeta", "production_branch": "main"},
                 ],
             )
